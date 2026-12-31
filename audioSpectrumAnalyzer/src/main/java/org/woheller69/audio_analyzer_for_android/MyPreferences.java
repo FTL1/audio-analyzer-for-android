@@ -94,6 +94,16 @@ public class MyPreferences extends AppCompatActivity {
                 lp.setEntries(audioSourcesName);
                 lp.setEntryValues(audioSources);
             }
+            androidx.preference.Preference picker = findPreference("openSensorPicker");
+            if (picker != null) {
+                picker.setOnPreferenceClickListener(new androidx.preference.Preference.OnPreferenceClickListener() {
+                    @Override
+                    public boolean onPreferenceClick(androidx.preference.Preference preference) {
+                        startActivity(new android.content.Intent(context, SensorPickerActivity.class));
+                        return true;
+                    }
+                });
+            }
         }
     }
 

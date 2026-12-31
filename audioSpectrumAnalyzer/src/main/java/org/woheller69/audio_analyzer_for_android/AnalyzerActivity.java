@@ -321,9 +321,7 @@ public class AnalyzerActivity extends AppCompatActivity
             showHarmonicFamilies();
             return true;
         } else if (itemId == R.id.menu_sensors) {
-            Intent st = new Intent(this, SensorsStatusActivity.class);
-            st.putExtra("live", analyzerParam == null ? null : analyzerParam.liveSensorStatus);
-            startActivity(st);
+            startActivity(new Intent(this, SensorPickerActivity.class));
             return true;
         } else {
             return super.onOptionsItemSelected(item);
@@ -454,38 +452,12 @@ public class AnalyzerActivity extends AppCompatActivity
         analyzerParam.fusionPairB = sharedPref.getString("fusionPairB", "baro");
         analyzerParam.fusionCancelMode = sharedPref.getString("fusionCancelMode", "ls");
         analyzerParam.fusionView = sharedPref.getString("fusionView", "overlay");
-        analyzerParam.fusionChannels = AnalyzerParameters.defaultFusionChannels();
-        analyzerParam.fusionChannels[0] = sharedPref.getBoolean("fusionMic", true);
-        analyzerParam.fusionChannels[1] = sharedPref.getBoolean("fusionAx", false);
-        analyzerParam.fusionChannels[2] = sharedPref.getBoolean("fusionAy", false);
-        analyzerParam.fusionChannels[3] = sharedPref.getBoolean("fusionAz", true);
-        analyzerParam.fusionChannels[4] = sharedPref.getBoolean("fusionAmag", false);
-        analyzerParam.fusionChannels[5] = sharedPref.getBoolean("fusionGx", false);
-        analyzerParam.fusionChannels[6] = sharedPref.getBoolean("fusionGy", false);
-        analyzerParam.fusionChannels[7] = sharedPref.getBoolean("fusionGz", true);
-        analyzerParam.fusionChannels[8] = sharedPref.getBoolean("fusionGmag", false);
-        analyzerParam.fusionChannels[9] = sharedPref.getBoolean("fusionBaro", true);
-        analyzerParam.fusionChannels[10] = sharedPref.getBoolean("fusionMx", false);
-        analyzerParam.fusionChannels[11] = sharedPref.getBoolean("fusionMy", false);
-        analyzerParam.fusionChannels[12] = sharedPref.getBoolean("fusionMz", false);
-        analyzerParam.fusionChannels[13] = sharedPref.getBoolean("fusionMmag", false);
-        analyzerParam.fusionChannels[14] = sharedPref.getBoolean("fusionUax", false);
-        analyzerParam.fusionChannels[15] = sharedPref.getBoolean("fusionUay", false);
-        analyzerParam.fusionChannels[16] = sharedPref.getBoolean("fusionUaz", false);
-        analyzerParam.fusionChannels[17] = sharedPref.getBoolean("fusionUamag", false);
-        analyzerParam.fusionChannels[18] = sharedPref.getBoolean("fusionUgx", false);
-        analyzerParam.fusionChannels[19] = sharedPref.getBoolean("fusionUgy", false);
-        analyzerParam.fusionChannels[20] = sharedPref.getBoolean("fusionUgz", false);
-        analyzerParam.fusionChannels[21] = sharedPref.getBoolean("fusionUgmag", false);
-        analyzerParam.fusionChannels[22] = sharedPref.getBoolean("fusionTemp", false);
-        analyzerParam.fusionChannels[23] = sharedPref.getBoolean("fusionLight", false);
-        analyzerParam.fusionChannels[24] = sharedPref.getBoolean("fusionMicR", false);
-        analyzerParam.fusionChannels[25] = sharedPref.getBoolean("fusionMicDiff", false);
-        analyzerParam.fusionChannels[26] = sharedPref.getBoolean("fusionCamera", false);
-        analyzerParam.fusionChannels[27] = false; // Shake UDP is stubbed
+        SensorChannelPrefs.migrate(this);
+        analyzerParam.fusionChannels = SensorChannelPrefs.loadChannels(sharedPref);
         analyzerParam.fusionTempCompensate = sharedPref.getBoolean("fusionTempCompensate", false);
         analyzerParam.fusionUsbMic = sharedPref.getBoolean("fusionUsbMic", false);
-        analyzerParam.fusionCamera = sharedPref.getBoolean("fusionCamera", false);
+        analyzerParam.fusionCamera = sharedPref.getBoolean("fusionCamera", false)
+                || analyzerParam.fusionChannels[MultiChannelCapture.CH_CAMERA];
         analyzerParam.fusionShake = sharedPref.getBoolean("fusionShake", false);
         try {
             analyzerParam.shakePort = Integer.parseInt(sharedPref.getString("shakePort", "8888"));

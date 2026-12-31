@@ -52,8 +52,9 @@
         android:enabled="true"
         android:icon="@android:drawable/ic_menu_manage"
         android:menuCategory="container"
-        android:title="Sensors status"
-        android:titleCondensed="sensors"/>
+        android:title="Sensors"
+        android:titleCondensed="sensors"
+        app:showAsAction="ifRoom"/>
 
     <item
         android:id="@+id/menu_harmonics"

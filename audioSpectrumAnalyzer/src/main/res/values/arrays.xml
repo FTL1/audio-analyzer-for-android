@@ -173,6 +173,10 @@
         <item>mic_diff</item>
         <item>camera</item>
         <item>shake</item>
+        <item>mag_uncal_x</item>
+        <item>mag_uncal_y</item>
+        <item>mag_uncal_z</item>
+        <item>mag_uncal_mag</item>
     </string-array>
     <string-array name="fusion_cancel_names">
         <item>Least-squares differential</item>

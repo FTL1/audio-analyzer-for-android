@@ -595,6 +595,7 @@ class SamplingLoop extends Thread {
                         MultiChannelCapture.NAMES[c], chRate[c], chJit[c], chRate[c] / 2.0));
             }
             analyzerParam.liveSensorStatus = live.toString();
+            SensorChannelPrefs.saveAchieved(activity, chRate);
             activity.fusionZones = ConfidenceMath.zones(rates);
 
             double[][] overlay = new double[nActive][];

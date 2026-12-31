@@ -74,7 +74,11 @@ class MultiChannelCapture implements SensorEventListener {
     static final int CH_MIC_DIFF = 25;
     static final int CH_CAMERA = 26;
     static final int CH_SHAKE = 27;
-    static final int N_CH = 28;
+    static final int CH_UMX = 28;
+    static final int CH_UMY = 29;
+    static final int CH_UMZ = 30;
+    static final int CH_UMMAG = 31;
+    static final int N_CH = 32;
 
     static final String[] NAMES = {
             "mic", "accel_x", "accel_y", "accel_z", "accel_mag",
@@ -82,7 +86,8 @@ class MultiChannelCapture implements SensorEventListener {
             "mag_x", "mag_y", "mag_z", "mag_mag",
             "accel_uncal_x", "accel_uncal_y", "accel_uncal_z", "accel_uncal_mag",
             "gyro_uncal_x", "gyro_uncal_y", "gyro_uncal_z", "gyro_uncal_mag",
-            "temp", "light", "mic_r", "mic_diff", "camera", "shake"
+            "temp", "light", "mic_r", "mic_diff", "camera", "shake",
+            "mag_uncal_x", "mag_uncal_y", "mag_uncal_z", "mag_uncal_mag"
     };
     static final String[] UNITS = {
             "FS", "m/s^2", "m/s^2", "m/s^2", "m/s^2",
@@ -90,7 +95,8 @@ class MultiChannelCapture implements SensorEventListener {
             "uT", "uT", "uT", "uT",
             "m/s^2", "m/s^2", "m/s^2", "m/s^2",
             "rad/s", "rad/s", "rad/s", "rad/s",
-            "C", "lux", "FS", "FS", "px", "counts"
+            "C", "lux", "FS", "FS", "px", "counts",
+            "uT", "uT", "uT", "uT"
     };
 
     interface RawListener {
@@ -121,7 +127,8 @@ class MultiChannelCapture implements SensorEventListener {
     private long elapsedMinusNano;
 
     private double lpAx, lpAy, lpAz, lpGx, lpGy, lpGz, lpBaro;
-    private double lpMx, lpMy, lpMz, lpTemp, lpLight;
+    private double lpMx, lpMy, lpMz, lpUMx, lpUMy, lpUMz, lpTemp, lpLight;
+    private double magUMMean;
     private boolean lpInit;
     private long lastFilterNs = -1;
     private double magAMean, magGMean, magMMean, magUAMean, magUGMean;
@@ -204,10 +211,16 @@ class MultiChannelCapture implements SensorEventListener {
             }
         }
         if (anyEnabled(CH_MX, CH_MY, CH_MZ, CH_MMAG)) {
-            Sensor mag = sensorManager.getDefaultSensor(Sensor.TYPE_MAGNETIC_FIELD_UNCALIBRATED);
-            if (mag == null) mag = sensorManager.getDefaultSensor(Sensor.TYPE_MAGNETIC_FIELD);
+            Sensor mag = sensorManager.getDefaultSensor(Sensor.TYPE_MAGNETIC_FIELD);
             if (mag != null) {
                 register(mag, handler);
+                anySensor = true;
+            }
+        }
+        if (anyEnabled(CH_UMX, CH_UMY, CH_UMZ, CH_UMMAG)) {
+            Sensor um = sensorManager.getDefaultSensor(Sensor.TYPE_MAGNETIC_FIELD_UNCALIBRATED);
+            if (um != null) {
+                register(um, handler);
                 anySensor = true;
             }
         }
@@ -516,7 +529,7 @@ class MultiChannelCapture implements SensorEventListener {
         float x = event.values[0];
         float y = event.values.length > 1 ? event.values[1] : 0;
         float z = event.values.length > 2 ? event.values[2] : 0;
-        if (type == Sensor.TYPE_MAGNETIC_FIELD || type == Sensor.TYPE_MAGNETIC_FIELD_UNCALIBRATED) {
+        if (type == Sensor.TYPE_MAGNETIC_FIELD) {
             highPass3(ts, x, y, z, true);
             x -= lpMx; y -= lpMy; z -= lpMz;
             noteRate(CH_MX, ts);
@@ -526,6 +539,22 @@ class MultiChannelCapture implements SensorEventListener {
             double mag = Math.sqrt(x * x + y * y + z * z);
             magMMean += 0.01 * (mag - magMMean);
             pushChannel(CH_MMAG, ts, mag - magMMean);
+            return;
+        }
+        if (type == Sensor.TYPE_MAGNETIC_FIELD_UNCALIBRATED) {
+            double dt = filterDt(ts);
+            double alpha = dt / (1.0 / (2 * Math.PI * 0.25) + dt);
+            lpUMx += alpha * (x - lpUMx);
+            lpUMy += alpha * (y - lpUMy);
+            lpUMz += alpha * (z - lpUMz);
+            x -= lpUMx; y -= lpUMy; z -= lpUMz;
+            noteRate(CH_UMX, ts);
+            pushChannel(CH_UMX, ts, x);
+            pushChannel(CH_UMY, ts, y);
+            pushChannel(CH_UMZ, ts, z);
+            double mag = Math.sqrt(x * x + y * y + z * z);
+            magUMMean += 0.01 * (mag - magUMMean);
+            pushChannel(CH_UMMAG, ts, mag - magUMMean);
             return;
         }
         if (type == Sensor.TYPE_GYROSCOPE_UNCALIBRATED) {
