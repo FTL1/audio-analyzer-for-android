@@ -139,11 +139,7 @@ public class ShellActivity extends AppCompatActivity implements LiveEngine.Liste
         }
         root.addView(tabs);
         setContentView(root);
-        ViewCompat.setOnApplyWindowInsetsListener(root, (v, insets) -> {
-            Insets bars = insets.getInsets(WindowInsetsCompat.Type.systemBars() | WindowInsetsCompat.Type.displayCutout());
-            v.setPadding(bars.left, bars.top, bars.right, bars.bottom);
-            return insets;
-        });
+        AppVersion.attach(this);
         setRequestedOrientation(tableMode ? ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE : ActivityInfo.SCREEN_ORIENTATION_PORTRAIT);
         showTab("Live");
     }

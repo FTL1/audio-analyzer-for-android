@@ -157,7 +157,8 @@ public final class MicChannelProbe {
         short[] buf = new short[frames * Math.max(1, cfg.channels)];
         rec.startRecording();
         int got = 0;
-        while (got < buf.length) {
+        long deadline = System.currentTimeMillis() + millis + 1500L;
+        while (got < buf.length && System.currentTimeMillis() < deadline) {
             int n = rec.read(buf, got, buf.length - got);
             if (n <= 0) break;
             got += n;

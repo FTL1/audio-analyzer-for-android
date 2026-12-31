@@ -26,7 +26,24 @@ public final class AppVersion {
         return "Infraharmonic Detector " + full() + "\n";
     }
 
+    /** Pads the screen below the status bar, navigation bar, and display cutout. */
+    public static void fitSystemBars(Activity activity) {
+        ViewGroup content = activity.findViewById(android.R.id.content);
+        if (content == null) return;
+        if (activity instanceof androidx.appcompat.app.AppCompatActivity) {
+            androidx.appcompat.app.ActionBar bar = ((androidx.appcompat.app.AppCompatActivity) activity).getSupportActionBar();
+            if (bar != null) bar.hide();
+        }
+        ViewCompat.setOnApplyWindowInsetsListener(content, (v, insets) -> {
+            Insets bars = insets.getInsets(WindowInsetsCompat.Type.systemBars() | WindowInsetsCompat.Type.displayCutout());
+            v.setPadding(bars.left, bars.top, bars.right, bars.bottom);
+            return insets;
+        });
+        ViewCompat.requestApplyInsets(content);
+    }
+
     public static void attach(Activity activity) {
+        fitSystemBars(activity);
         ViewGroup content = activity.findViewById(android.R.id.content);
         if (content == null) return;
         TextView badge = new TextView(activity);
