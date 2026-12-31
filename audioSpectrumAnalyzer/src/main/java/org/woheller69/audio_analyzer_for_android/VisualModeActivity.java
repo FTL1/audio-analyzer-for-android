@@ -28,6 +28,9 @@ import android.hardware.camera2.CameraCharacteristics;
 import android.hardware.camera2.CameraDevice;
 import android.hardware.camera2.CameraManager;
 import android.hardware.camera2.CaptureRequest;
+import android.hardware.camera2.CaptureResult;
+import android.hardware.camera2.TotalCaptureResult;
+import android.os.Build;
 import android.media.Image;
 import android.media.ImageReader;
 import android.os.Bundle;
@@ -81,6 +84,11 @@ public class VisualModeActivity extends AppCompatActivity {
     private int roiCount;
     private Bitmap shown;
     private volatile boolean saveNext;
+    private volatile boolean rolling;
+    private long rollingSkewNs;
+    private final double[] lineTrace = new double[256];
+    private int lineCount;
+    private double rollingHz;
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -101,6 +109,7 @@ public class VisualModeActivity extends AppCompatActivity {
         LinearLayout row = new LinearLayout(this);
         row.addView(btn("Start camera", v -> requestCamera()));
         row.addView(btn("Strobe", v -> toggleStrobe()));
+        row.addView(btn("Rolling", v -> toggleRolling()));
         row.addView(btn("Save", v -> saveNext = true));
         root.addView(row);
         view = new ImageView(this);
@@ -140,6 +149,7 @@ public class VisualModeActivity extends AppCompatActivity {
         try {
             CameraManager mgr = (CameraManager) getSystemService(CAMERA_SERVICE);
             cameraId = mgr.getCameraIdList()[0];
+            rollingSkewNs = 0;
             thread = new HandlerThread("visual");
             thread.start();
             handler = new Handler(thread.getLooper());
@@ -156,7 +166,15 @@ public class VisualModeActivity extends AppCompatActivity {
                                         try {
                                             CaptureRequest.Builder b = device.createCaptureRequest(CameraDevice.TEMPLATE_PREVIEW);
                                             b.addTarget(reader.getSurface());
-                                            s.setRepeatingRequest(b.build(), null, handler);
+                                            s.setRepeatingRequest(b.build(), new CameraCaptureSession.CaptureCallback() {
+                                                @Override
+                                                public void onCaptureCompleted(CameraCaptureSession session, CaptureRequest request, TotalCaptureResult result) {
+                                                    if (Build.VERSION.SDK_INT >= 21) {
+                                                        Long skew = result.get(CaptureResult.SENSOR_ROLLING_SHUTTER_SKEW);
+                                                        if (skew != null) rollingSkewNs = skew;
+                                                    }
+                                                }
+                                            }, handler);
                                         } catch (Exception ignored) {}
                                     }
                                     @Override public void onConfigureFailed(CameraCaptureSession s) {}
@@ -192,6 +210,13 @@ public class VisualModeActivity extends AppCompatActivity {
                 runOnUiThread(() -> status.setText("Could not measure torch rate; assuming a low limit. " + e.getMessage()));
             }
         }, "torch-cal").start();
+    }
+
+    private void toggleRolling() {
+        rolling = !rolling;
+        status.setText(rolling
+                ? "Experimental rolling-shutter mode on. Per-line intensity is used for high-frequency vibration and flicker."
+                : "Rolling-shutter mode off.");
     }
 
     private void toggleStrobe() {
@@ -264,6 +289,23 @@ public class VisualModeActivity extends AppCompatActivity {
             double mean = roiN > 0 ? roi / roiN : 0;
             roiTrace[roiCount % roiTrace.length] = mean;
             roiCount++;
+            if (rolling) {
+                y.rewind();
+                byte[] plane = new byte[y.remaining()];
+                y.get(plane);
+                double[] rows = RollingShutterMath.rowMeans(plane, w, h, stride, w / 3, 2 * w / 3);
+                double lineHz = RollingShutterMath.lineRateHz(30, h, rollingSkewNs);
+                rollingHz = RollingShutterMath.dominantHz(rows, lineHz);
+                for (int i = 0; i < rows.length; i++) {
+                    lineTrace[lineCount % lineTrace.length] = rows[i];
+                    lineCount++;
+                }
+                final double shownHz = rollingHz;
+                final long skew = rollingSkewNs;
+                runOnUiThread(() -> status.setText(String.format(Locale.US,
+                        "Experimental rolling shutter. Line rate about %.0f Hz, skew %d ns, dominant %.1f Hz.",
+                        lineHz, skew, shownHz)));
+            }
             if (histCount >= 8) renderMagnified();
             if (saveNext && shown != null) {
                 saveNext = false;

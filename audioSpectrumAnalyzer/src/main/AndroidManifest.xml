@@ -48,6 +48,10 @@
             </intent-filter>
         </activity>
         <activity
+            android:name="org.woheller69.audio_analyzer_for_android.CalibrationActivity"
+            android:label="Calibration"
+            android:parentActivityName="org.woheller69.audio_analyzer_for_android.AnalyzerActivity" />
+        <activity
             android:name="org.woheller69.audio_analyzer_for_android.MyPreferences"
             android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|uiMode"
             android:label="@string/preferences"

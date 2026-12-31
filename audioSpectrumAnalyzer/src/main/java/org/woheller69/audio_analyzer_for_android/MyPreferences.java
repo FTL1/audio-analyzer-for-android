@@ -94,6 +94,19 @@ public class MyPreferences extends AppCompatActivity {
                 lp.setEntries(audioSourcesName);
                 lp.setEntryValues(audioSources);
             }
+            androidx.preference.Preference calib = findPreference("openCalibration");
+            if (calib != null) {
+                calib.setOnPreferenceClickListener(preference -> {
+                    startActivity(new android.content.Intent(context, CalibrationActivity.class));
+                    return true;
+                });
+            }
+            androidx.preference.Preference rootPref = findPreference("rootAudioExtras");
+            if (rootPref != null) {
+                boolean rooted = RootAudioProbe.rootDetected();
+                rootPref.setVisible(rooted);
+                rootPref.setSummary(rooted ? RootAudioProbe.STUB : "Root not detected");
+            }
             androidx.preference.Preference picker = findPreference("openSensorPicker");
             if (picker != null) {
                 picker.setOnPreferenceClickListener(new androidx.preference.Preference.OnPreferenceClickListener() {

@@ -44,6 +44,22 @@
             android:key="openSensorPicker"
             android:title="Fusion channels / sensors"
             android:summary="Open the sensor list to toggle Fusion inputs" />
+        <ListPreference
+            android:defaultValue="Z"
+            android:entries="@array/weighting_names"
+            android:entryValues="@array/weighting_values"
+            android:key="weighting"
+            android:title="dB weighting"
+            android:summary="Full dB(Z), A, C, or G. A and C apply from 10 Hz to 20 kHz." />
+        <Preference
+            android:key="openCalibration"
+            android:title="Calibration"
+            android:summary="Level, sweep, mesh match, barometer lift, gravity flip, gyro turn" />
+        <CheckBoxPreference
+            android:defaultValue="false"
+            android:key="rootAudioExtras"
+            android:title="Root audio extras"
+            android:summary="Shown only if root is detected. Off by default. Mixer high-pass control is a stub." />
         <CheckBoxPreference android:defaultValue="false" android:key="fusionTempCompensate" android:title="Barometer linear temperature compensation" />
         <EditTextPreference android:defaultValue="8888" android:key="shakePort" android:title="Shake UDP port" android:summary="Stored only; ingest is TODO" />
         <ListPreference android:defaultValue="accel_z" android:entries="@array/fusion_channel_names" android:entryValues="@array/fusion_channel_names" android:key="fusionPairA" android:title="Fusion pair A" android:summary="First channel for coherence, lag, and differential" />

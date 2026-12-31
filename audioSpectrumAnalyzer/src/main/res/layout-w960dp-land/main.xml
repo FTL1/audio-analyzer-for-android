@@ -164,7 +164,7 @@
                 android:text="dB"
                 android:textSize="20sp"
                 custom:itemsDisplay="@string/button_dbA"
-                custom:items="dB dBA" />
+                custom:items="Z A C G" />
 
             <!--<github.bewantbe.audio_analyzer_for_android.SelectorText-->
             <!--android:id="@+id/graph_view_mode"-->

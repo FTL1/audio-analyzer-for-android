@@ -28,5 +28,8 @@ NumPy                             2.2.1                           BSD-3-Clause
 
 Syncthing was not adopted. The existing store-and-forward queue already does resumable local transfer, and Syncthing would add a separate sync daemon.
 FSensor v2.2 provides complementary and Kalman fusion. Madgwick/EKF are in FSensor 3.x, which is a Kotlin Multiplatform release and was not used with this Java/minSdk 14 app.
+Frequency weighting uses the IEC 61672-1 Annex E expressions published by python-acoustics (MIT, archived) and the ISO 7196 pole-zero definition. No maintained Android library covered A, C, and G together. python-acoustics has no G curve. SciPy is already on the server; the same standard expressions are evaluated there so tests do not depend on the archived acoustics package.
+Source identification, calibration profiles, and rolling-shutter line extraction are custom because no maintained library classifies fan, transformer, and pump families or reads Camera2 SENSOR_ROLLING_SHUTTER_SKEW for per-line ROI traces.
+TarsosDSP remains the pitch and filter helper. JTransforms remains the FFT. osmdroid remains the map. The existing Camera2 visual screen is reused for rolling shutter. Vico, MPAndroidChart, CameraX, Compose, and Accompanist were evaluated for a later UI batch and are not in this build.
 Current infrapy master requires Python >= 3.14. The server pins infrapy v0.3.4, which imports on Python 3.12. CI installs that tag with --no-deps because infrapy's cx_Oracle dependency does not build on this Python.
 rtklib-py computes PPK only from RINEX. Phone GNSS CSV is not RINEX, so the hook reports needs-rinex until those files are supplied.

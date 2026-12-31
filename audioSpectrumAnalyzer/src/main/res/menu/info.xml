@@ -97,6 +97,14 @@
         android:titleCondensed="calib"/>
 
     <item
+        android:id="@+id/menu_levelcal"
+        android:enabled="true"
+        android:icon="@android:drawable/ic_menu_manage"
+        android:menuCategory="container"
+        android:title="Calibration mode"
+        android:titleCondensed="level"/>
+
+    <item
         android:id="@+id/menu_privacy"
         android:enabled="true"
         android:icon="@android:drawable/ic_menu_manage"

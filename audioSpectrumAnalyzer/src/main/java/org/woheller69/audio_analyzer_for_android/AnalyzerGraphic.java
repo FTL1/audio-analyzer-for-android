@@ -402,7 +402,11 @@ public class AnalyzerGraphic extends View {
                 ? String.format(java.util.Locale.US, "  Nyquist %.1f Hz", analyzerParamCache.nyquistHz)
                 : "";
         String micNote = analyzerParamCache.isFusionInput() ? "  mic<20Hz weak" : "";
-        return "UNCALIBRATED  " + analyzerParamCache.dbRefLabel + nyquist + micNote;
+        String badge = "UNCALIBRATED";
+        if (getContext() != null) badge = CalibrationStore.badge(getContext());
+        String unit = Weighting.unit(analyzerParamCache.weighting);
+        String ultra = analyzerParamCache.nyquistHz > 20000 ? "  20-30 kHz low confidence on phone mic" : "";
+        return badge + "  " + unit + "  " + analyzerParamCache.dbRefLabel + nyquist + micNote + ultra;
     }
 
     private static final int[] FUSION_COLORS = {
