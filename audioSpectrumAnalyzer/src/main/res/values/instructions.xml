@@ -57,6 +57,7 @@ General (>=Android 4.0):
 <h4>Input source</h4>
 <b>Microphone</b> is the original audio analyser.
 <br/><b>Accelerometer</b> and <b>gyroscope</b> are uncalibrated structure-borne vibration sensors (m/s^2 and rad/s). Choose X/Y/Z or vector magnitude.
+<br/><b>Fusion</b> records selected channels together, overlays their spectra, and groups harmonic families. Mic data below about 20 Hz is weak on Android.
 <br/><b>Barometer</b> is the uncalibrated airborne infrasound sensor. It reports pressure fluctuation in Pa after a slow high-pass that removes weather drift. Its sample rate is often much lower than the IMU, so the usable bandwidth is limited by Nyquist (half the measured rate), which is shown on the plot.
 <br/>Sensor mode records CSV of raw timestamped samples when Rec is enabled. Spectrum dB* is relative to 1 m/s^2, 1 rad/s, or 1 Pa.
 <h4>Audio source</h4>

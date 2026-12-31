@@ -45,8 +45,14 @@ class AnalyzerParameters {
     static final String INPUT_ACCELEROMETER = "accelerometer";
     static final String INPUT_GYROSCOPE = "gyroscope";
     static final String INPUT_BAROMETER = "barometer";
+    static final String INPUT_FUSION = "fusion";
 
     String inputSource = INPUT_MICROPHONE;
+    boolean[] fusionChannels = defaultFusionChannels();
+    String fusionPairA = "accel_z";
+    String fusionPairB = "baro";
+    String fusionCancelMode = "ls";
+    String fusionView = "overlay";
     String sensorAxis = "z";
     String accelGravityMode = "linear";
     double measuredRateHz = 0;
@@ -60,6 +66,32 @@ class AnalyzerParameters {
         return INPUT_ACCELEROMETER.equals(inputSource)
                 || INPUT_GYROSCOPE.equals(inputSource)
                 || INPUT_BAROMETER.equals(inputSource);
+    }
+
+    boolean isFusionInput() {
+        return INPUT_FUSION.equals(inputSource);
+    }
+
+    boolean needsMicrophone() {
+        if (INPUT_MICROPHONE.equals(inputSource)) return true;
+        if (!isFusionInput() || fusionChannels == null) return false;
+        return fusionChannels.length > 0 && fusionChannels[0];
+    }
+
+    static boolean[] defaultFusionChannels() {
+        boolean[] e = new boolean[10];
+        e[0] = true;  // mic
+        e[3] = true;  // accel z
+        e[7] = true;  // gyro z
+        e[9] = true;  // baro
+        return e;
+    }
+
+    int fusionChannelIndex(String name) {
+        for (int i = 0; i < MultiChannelCapture.NAMES.length; i++) {
+            if (MultiChannelCapture.NAMES[i].equals(name)) return i;
+        }
+        return 3;
     }
 
     SensorSampler.Kind sensorKind() {

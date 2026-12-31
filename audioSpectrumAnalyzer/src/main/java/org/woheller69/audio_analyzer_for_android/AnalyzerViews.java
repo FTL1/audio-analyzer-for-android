@@ -256,7 +256,7 @@ class AnalyzerViews {
 
         int itemId = view.getId();
         if (itemId == R.id.button_sample_rate){
-            if (activity.analyzerParam != null && activity.analyzerParam.isSensorInput()) {
+            if (activity.analyzerParam != null && (activity.analyzerParam.isSensorInput() || activity.analyzerParam.isFusionInput())) {
                 notifyToast(activity.getString(R.string.sensor_rate_fixed));
                 return;
             }
@@ -377,7 +377,7 @@ class AnalyzerViews {
         AnalyzerUtil.freq2Cent(textCur, f1, " ");
         textCur.append(") ");
         SBNumFormat.fillInNumFixedWidth(textCur, graphView.getCursorDB(), 3, 1);
-        textCur.append(activity.analyzerParam != null && activity.analyzerParam.isSensorInput() ? "dB*" : "dB");
+        textCur.append(activity.analyzerParam != null && (activity.analyzerParam.isSensorInput() || activity.analyzerParam.isFusionInput()) ? "dB*" : "dB");
         textCur.getChars(0, Math.min(textCur.length(), textCurChar.length), textCurChar, 0);
 
         ((TextView) activity.findViewById(R.id.textview_cur))
@@ -386,7 +386,7 @@ class AnalyzerViews {
 
     private void refreshRMSLabel(double dtRMSFromFT) {
         textRMS.setLength(0);
-        if (activity.analyzerParam != null && activity.analyzerParam.isSensorInput()) {
+        if (activity.analyzerParam != null && (activity.analyzerParam.isSensorInput() || activity.analyzerParam.isFusionInput())) {
             textRMS.append("RMS uncal\n");
             if (dtRMSFromFT >= 0.01) {
                 SBNumFormat.fillInNumFixedWidth(textRMS, dtRMSFromFT, 2, 3);
@@ -412,7 +412,7 @@ class AnalyzerViews {
         AnalyzerUtil.freq2Cent(textPeak, maxAmpFreq, " ");
         textPeak.append(") ");
         SBNumFormat.fillInNumFixedWidth(textPeak, maxAmpDB, 3, 1);
-        textPeak.append(activity.analyzerParam != null && activity.analyzerParam.isSensorInput() ? "dB*" : "dB");
+        textPeak.append(activity.analyzerParam != null && (activity.analyzerParam.isSensorInput() || activity.analyzerParam.isFusionInput()) ? "dB*" : "dB");
         textPeak.getChars(0, Math.min(textPeak.length(), textPeakChar.length), textPeakChar, 0);
 
         TextView tv = (TextView) activity.findViewById(R.id.textview_peak);

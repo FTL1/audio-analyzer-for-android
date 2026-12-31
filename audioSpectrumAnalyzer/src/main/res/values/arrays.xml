@@ -129,12 +129,46 @@
         <item>Accelerometer</item>
         <item>Gyroscope</item>
         <item>Barometer</item>
+        <item>Fusion (multi-sensor)</item>
     </string-array>
     <string-array name="input_source_values" translatable="false">
         <item>microphone</item>
         <item>accelerometer</item>
         <item>gyroscope</item>
         <item>barometer</item>
+        <item>fusion</item>
+    </string-array>
+    <string-array name="fusion_channel_names" translatable="false">
+        <item>mic</item>
+        <item>accel_x</item>
+        <item>accel_y</item>
+        <item>accel_z</item>
+        <item>accel_mag</item>
+        <item>gyro_x</item>
+        <item>gyro_y</item>
+        <item>gyro_z</item>
+        <item>gyro_mag</item>
+        <item>baro</item>
+    </string-array>
+    <string-array name="fusion_cancel_names">
+        <item>Least-squares differential</item>
+        <item>Adaptive LMS cancel</item>
+    </string-array>
+    <string-array name="fusion_cancel_values" translatable="false">
+        <item>ls</item>
+        <item>lms</item>
+    </string-array>
+    <string-array name="fusion_view_names">
+        <item>Overlay + fused trace</item>
+        <item>Fused score</item>
+        <item>Pair coherence</item>
+        <item>Differential / cancelled</item>
+    </string-array>
+    <string-array name="fusion_view_values" translatable="false">
+        <item>overlay</item>
+        <item>fused</item>
+        <item>coherence</item>
+        <item>differential</item>
     </string-array>
     <string-array name="sensor_axis_names">
         <item>X</item>
