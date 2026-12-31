@@ -45,10 +45,11 @@ public class MicProbeService extends Service implements SensorEventListener {
             "Stand about one metre off the side."
     };
     private static final String[] MAP_WHERE = {
-            "Tap lightly next to the bottom edge, the USB-C end.",
-            "Tap lightly next to the top edge.",
-            "Tap lightly on the back camera bar area, which faces up."
+            "Tap lightly with a fingernail directly on the phone edge, right next to the bottom mic opening by the USB-C port. Do not tap the towel or the table.",
+            "Tap lightly with a fingernail directly on the top edge, right next to the top mic opening. Do not tap the towel or the table.",
+            "Tap lightly with a fingernail directly on the camera bar, right next to the rear mic opening. Do not tap the towel or the table."
     };
+    private static final int CLAP_LISTEN_MS = 1750;
 
     static volatile Listener listener;
     static volatile boolean active;
@@ -109,8 +110,8 @@ public class MicProbeService extends Service implements SensorEventListener {
             List<MicChannelProbe.Attempt> attempts = MicChannelProbe.runAttempts((index, total, name) ->
                     publish("Testing " + name, "", total <= 0 ? 0 : 6 + (index * 30) / total, false));
             MicChannelProbe.Attempt unprocessed = MicChannelProbe.clapConfig(attempts, MediaRecorder.AudioSource.UNPROCESSED);
-            MicChannelProbe.Attempt voice = MicChannelProbe.clapConfig(attempts, MediaRecorder.AudioSource.VOICE_RECOGNITION);
             StringBuilder detail = new StringBuilder();
+            detail.append(ProbeBands.MIC_MAP);
             detail.append("service path: yes\n");
             detail.append("screen turned off during probe: ").append(screenOff ? "yes" : "no").append('\n');
             detail.append("DND or silent at start: ").append(dndNote).append('\n');
@@ -120,10 +121,14 @@ public class MicProbeService extends Service implements SensorEventListener {
                 finishWith(inv, attempts, "UNPROCESSED index 0xf or 0x7 did not open.", detail.toString());
                 return;
             }
+            detail.append("Mic tests use ").append(unprocessed.name).append(" at ")
+                    .append(unprocessed.sampleRate).append(" Hz.\n");
             detail.append(runClaps("UNPROCESSED", unprocessed));
             detail.append(runMapping(unprocessed));
-            if (voice != null) detail.append(runClaps("VOICE_RECOGNITION", voice));
-            else detail.append("VOICE_RECOGNITION index 0xf or 0x7 did not open for comparison.\n");
+            short[] noise = runNoise(unprocessed, detail);
+            runSweep(unprocessed, noise, detail);
+            runPressure(unprocessed, detail);
+            runLift(detail);
             finishWith(inv, attempts, "Clap tests used " + unprocessed.name + ".\nA normal app opened "
                     + unprocessed.channels + " channels with that config.\n" + detail, detail.toString());
         } catch (Exception e) {
@@ -150,7 +155,7 @@ public class MicProbeService extends Service implements SensorEventListener {
                 publish(sourceLabel + " clap " + (pos + 1) + "/3: " + windows.size() + " of " + CLAPS, "", 45 + pos * 8, false);
                 cue.clapNow();
                 waitUnmuted();
-                short[] pcm = listen(cfg, 3500);
+                short[] pcm = listen(cfg, CLAP_LISTEN_MS);
                 if (pcm == null) {
                     cue.missed();
                     cue.say("Missed, clap again.");
@@ -167,16 +172,18 @@ public class MicProbeService extends Service implements SensorEventListener {
 
     private String runMapping(MicChannelProbe.Attempt cfg) throws Exception {
         StringBuilder sb = new StringBuilder("Channel mapping on ").append(cfg.name).append('\n');
+        sb.append("Tap mapping is advisory. A fingernail tap is structure-borne, not airborne sound.\n");
+        sb.append("The towel only stops table vibration. Tap the phone edge beside each mic opening.\n");
         for (int mic = 0; mic < MAP_WHERE.length; mic++) {
             cue.stepChange();
-            cue.say("Keep the phone face down. " + MAP_WHERE[mic]);
+            cue.say("Keep the phone face down. The towel only stops table vibration. " + MAP_WHERE[mic]);
             publish("Mic tap " + (mic + 1), MAP_WHERE[mic], 80, false);
             countdown321();
             short[] pcm = null;
             for (int retry = 0; retry < 3 && pcm == null; retry++) {
                 cue.clapNow();
                 waitUnmuted();
-                pcm = listen(cfg, 3500);
+                pcm = listen(cfg, CLAP_LISTEN_MS);
                 if (pcm == null) {
                     cue.missed();
                     cue.say("Missed, tap again.");
@@ -192,6 +199,168 @@ public class MicProbeService extends Service implements SensorEventListener {
                     MicProbeMath.earliestChannel(pcm, cfg.channels, frames, cfg.sampleRate)));
         }
         return sb.toString();
+    }
+
+    private short[] runNoise(MicChannelProbe.Attempt cfg, StringBuilder detail) throws Exception {
+        cue.stepChange();
+        cue.say("Stay quiet for ten seconds. Noise floor measurement.");
+        publish("Noise floor. Stay quiet for 10 seconds.", "", 70, false);
+        countdown321();
+        waitUnmuted();
+        short[] pcm = MicChannelProbe.record(cfg, 10000);
+        detail.append(ProbeBands.noiseReport(pcm, cfg.channels, cfg.sampleRate));
+        return pcm;
+    }
+
+    private void runSweep(MicChannelProbe.Attempt cfg, short[] noise, StringBuilder detail) throws Exception {
+        cue.stepChange();
+        cue.say("Play the twenty hertz to twenty four kilohertz log sweep from a computer speaker. Start it when you hear the beep. Any loud broadband sweep is accepted.");
+        publish("Play the log sweep from a computer speaker.", "", 76, false);
+        Thread.sleep(8000);
+        cue.clapNow();
+        waitUnmuted();
+        short[] pcm = MicChannelProbe.record(cfg, 22000);
+        detail.append(ProbeBands.sweepReport(pcm, cfg.channels, cfg.sampleRate, noise, cfg.channels));
+    }
+
+    private void runPressure(MicChannelProbe.Attempt cfg, StringBuilder detail) throws Exception {
+        cue.stepChange();
+        cue.say("Slow pressure test. Close a door, or squeeze the phone in a sealed zip bag, for twenty seconds. Microphones and barometer record together.");
+        publish("Slow pressure test. Door or sealed zip bag, 20 seconds.", "", 82, false);
+        countdown321();
+        waitUnmuted();
+        ProbeCapture.Result cap = ProbeCapture.record(this, cfg, 20000);
+        detail.append(pressureReport(cap));
+    }
+
+    private void runLift(StringBuilder detail) throws Exception {
+        cue.stepChange();
+        cue.say("One metre lift check. Use a tape measure. Hold the phone still.");
+        publish("1 m lift check, three times.", "", 90, false);
+        ProbeCapture.Result capStart = null;
+        StringBuilder steps = new StringBuilder();
+        double[] measured = new double[3];
+        double pressurePa = 101325;
+        double tempC = 15;
+        for (int i = 0; i < 3; i++) {
+            cue.say("Hold still.");
+            ProbeCapture.Result low = recordBaroOnly(3000);
+            cue.say("Lift exactly one metre. Then hold.");
+            Thread.sleep(4000);
+            cue.say("Hold for five seconds.");
+            ProbeCapture.Result high = recordBaroOnly(5000);
+            cue.say("Lower the phone and hold still.");
+            Thread.sleep(3000);
+            double pLow = mean(low.baroPa);
+            double pHigh = mean(high.baroPa);
+            measured[i] = pLow - pHigh;
+            if (low.baroPa.length > 0) pressurePa = pLow;
+            if (!Double.isNaN(low.tempC)) tempC = low.tempC;
+            steps.append(String.format(java.util.Locale.US,
+                    "  lift %d  low %.2f Pa  high %.2f Pa  step %.2f Pa  baro %.2f Hz\n",
+                    i + 1, pLow, pHigh, measured[i], low.baroHz));
+            if (capStart == null) capStart = low;
+        }
+        double expect = BaroMotion.paPerMetre(pressurePa, tempC);
+        double med = MicProbeMath.median(measured);
+        detail.append("1 m lift check, raw barometer, motion removal not applied to the intentional lift.\n");
+        detail.append(steps);
+        detail.append(String.format(java.util.Locale.US,
+                "median step %.2f Pa  expected %.2f Pa  implied gain error %.1f percent\n",
+                med, expect, 100.0 * BaroMotion.gainError(med, expect)));
+        if (capStart != null) {
+            detail.append(String.format(java.util.Locale.US,
+                    "barometer sample rate during lift %.2f Hz  implied max frequency %.2f Hz\n",
+                    capStart.baroHz, capStart.baroHz / 2.0));
+        }
+    }
+
+    private ProbeCapture.Result recordBaroOnly(int millis) throws Exception {
+        return ProbeCapture.recordSensors(this, millis);
+    }
+
+    private String pressureReport(ProbeCapture.Result cap) {
+        StringBuilder sb = new StringBuilder("Slow pressure test, mics plus barometer.\n");
+        sb.append(cap.sensorNote).append('\n');
+        sb.append(String.format(java.util.Locale.US,
+                "barometer samples %d  achieved rate %.2f Hz  implied max frequency %.2f Hz\n",
+                cap.baroPa.length, cap.baroHz, cap.baroHz / 2.0));
+        if (cap.baroPa.length < 16 || cap.pcm == null) {
+            return sb.append("Not enough barometer samples.\n").toString();
+        }
+        double fs = Math.max(5.0, Math.min(50.0, cap.baroHz));
+        double[] baro = ProbeBands.resample(cap.baroPa, cap.baroT, fs);
+        double temp = Double.isNaN(cap.tempC) ? 15 : cap.tempC;
+        double[] corrected = baro;
+        if (cap.ax != null && cap.ax.length > 8 && cap.gx != null && cap.gx.length > 4) {
+            double[] ax = ProbeBands.resample(cap.ax, cap.at, fs);
+            double[] ay = ProbeBands.resample(cap.ay, cap.at, fs);
+            double[] az = ProbeBands.resample(cap.az, cap.at, fs);
+            double[] gx = ProbeBands.resample(cap.gx, cap.gt, fs);
+            double[] gy = ProbeBands.resample(cap.gy, cap.gt, fs);
+            double[] gz = ProbeBands.resample(cap.gz, cap.gt, fs);
+            int n = baro.length;
+            ax = fit(ax, n); ay = fit(ay, n); az = fit(az, n);
+            gx = fit(gx, n); gy = fit(gy, n); gz = fit(gz, n);
+            corrected = BaroMotion.correctSeries(baro, ax, ay, az, gx, gy, gz, fs, temp);
+            double[] vert = new double[n];
+            for (int i = 0; i < n; i++) vert[i] = az[i];
+            double coh = ProbeBands.coherence(vert, baro, fs, 0.1, Math.min(20, fs / 2.0));
+            sb.append(String.format(java.util.Locale.US,
+                    "accel-vs-pressure coherence %.2f  %s\n",
+                    coh, coh >= 0.6 ? "likely vibration or motion, not airborne sound" : "not flagged as vibration"));
+            sb.append(String.format(java.util.Locale.US,
+                    "motion removal used rho from barometer and temperature, %.2f Pa/m\n",
+                    BaroMotion.paPerMetre(mean(baro), temp)));
+        } else {
+            sb.append("Motion removal skipped: accelerometer or gravity samples missing.\n");
+        }
+        int use = Math.min(3, cap.channels);
+        for (ProbeBands.Band b : ProbeBands.infraBands()) {
+            if (b.loHz >= fs / 2.0) break;
+            double bp = ProbeBands.bandRms(corrected, fs, b.loHz, Math.min(b.hiHz, fs / 2.0));
+            sb.append(b.label);
+            for (int c = 0; c < use; c++) {
+                double[] mic = micOnGrid(cap, c, fs, baro.length);
+                double coh = ProbeBands.coherence(mic, corrected, fs, b.loHz, Math.min(b.hiHz, fs / 2.0));
+                double mr = ProbeBands.bandRms(mic, fs, b.loHz, Math.min(b.hiHz, fs / 2.0));
+                double ratio = bp < 1e-9 ? Double.NaN : mr / bp;
+                sb.append(String.format(java.util.Locale.US, "  ch%d coh %.2f ratio %.3g", c, coh, ratio));
+            }
+            sb.append('\n');
+        }
+        sb.append("Mic versus barometer ratio is relative. Mic units are raw counts per pascal.\n");
+        return sb.toString();
+    }
+
+    private static double[] micOnGrid(ProbeCapture.Result cap, int channel, double fs, int n) {
+        double[] mic = ProbeBands.channel(cap.pcm, channel, cap.channels);
+        // Average mic samples into the barometer grid.
+        double[] out = new double[n];
+        int frames = mic.length;
+        for (int i = 0; i < n; i++) {
+            int a = (int) ((long) i * frames / n);
+            int b = (int) ((long) (i + 1) * frames / n);
+            if (b <= a) b = Math.min(frames, a + 1);
+            double sum = 0;
+            for (int k = a; k < b && k < frames; k++) sum += mic[k];
+            out[i] = sum / Math.max(1, b - a);
+        }
+        return out;
+    }
+
+    private static double[] fit(double[] x, int n) {
+        double[] out = new double[n];
+        if (x == null || x.length == 0) return out;
+        for (int i = 0; i < n; i++) out[i] = x[Math.min(x.length - 1, i * x.length / n)];
+        return out;
+    }
+
+    private static double mean(double[] x) {
+        if (x == null || x.length == 0) return Double.NaN;
+        double s = 0;
+        for (double v : x) s += v;
+        return s / x.length;
     }
 
     private String pairSummary(MicChannelProbe.Attempt cfg, String where, List<short[]> windows) {
@@ -366,7 +535,7 @@ public class MicProbeService extends Service implements SensorEventListener {
         PowerManager pm = (PowerManager) getSystemService(POWER_SERVICE);
         if (pm == null) return;
         wakeLock = pm.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "infraharmonic:micprobe");
-        wakeLock.acquire(30 * 60 * 1000L);
+        wakeLock.acquire(45 * 60 * 1000L);
     }
 
     private void startAccel() {

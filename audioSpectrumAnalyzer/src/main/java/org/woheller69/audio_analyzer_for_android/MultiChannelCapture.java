@@ -140,6 +140,9 @@ class MultiChannelCapture implements SensorEventListener {
     private double magAMean, magGMean, magMMean, magUAMean, magUGMean;
     private boolean magInit;
     private boolean tempCompensate;
+    private boolean motionRemoval;
+    private final BaroMotion.Stream motion = new BaroMotion.Stream();
+    private boolean motionAccelRegistered;
     private boolean useUsbMic;
     private boolean stereoMic;
     private int micChannels = 1;
@@ -221,6 +224,20 @@ class MultiChannelCapture implements SensorEventListener {
             if (baro != null) {
                 register(baro, handler);
                 anySensor = true;
+            }
+            motionRemoval = android.preference.PreferenceManager
+                    .getDefaultSharedPreferences(context).getBoolean("baroMotionRemoval", true);
+            if (motionRemoval) {
+                Sensor rawAccel = sensorManager.getDefaultSensor(Sensor.TYPE_ACCELEROMETER);
+                if (rawAccel != null) {
+                    register(rawAccel, handler);
+                    motionAccelRegistered = true;
+                }
+                Sensor grav = sensorManager.getDefaultSensor(Sensor.TYPE_GRAVITY);
+                if (grav == null) grav = sensorManager.getDefaultSensor(Sensor.TYPE_ROTATION_VECTOR);
+                if (grav != null) register(grav, handler);
+                Sensor tempForRho = sensorManager.getDefaultSensor(Sensor.TYPE_AMBIENT_TEMPERATURE);
+                if (tempForRho != null) register(tempForRho, handler);
             }
         }
         if (anyEnabled(CH_MX, CH_MY, CH_MZ, CH_MMAG)) {
@@ -510,8 +527,21 @@ class MultiChannelCapture implements SensorEventListener {
         if (!running || event == null || event.values == null) return;
         long ts = timebase.toElapsedRealtimeNanos(event.timestamp);
         int type = event.sensor.getType();
+        if (type == Sensor.TYPE_GRAVITY) {
+            motion.setGravity(event.values[0], event.values[1], event.values[2]);
+            return;
+        }
+        if (type == Sensor.TYPE_ROTATION_VECTOR && motionRemoval) {
+            float[] rot = new float[9];
+            SensorManager.getRotationMatrixFromVector(rot, event.values);
+            motion.setGravity(rot[6] * SensorManager.GRAVITY_EARTH,
+                    rot[7] * SensorManager.GRAVITY_EARTH,
+                    rot[8] * SensorManager.GRAVITY_EARTH);
+            return;
+        }
         if (type == Sensor.TYPE_PRESSURE) {
             float hpa = event.values[0];
+            if (motionRemoval) hpa = (float) (motion.correct(hpa * 100.0) / 100.0);
             highPassBaro(ts, hpa);
             double pa = (hpa - lpBaro) * 100.0;
             if (tempCompensate) {
@@ -523,6 +553,7 @@ class MultiChannelCapture implements SensorEventListener {
         }
         if (type == Sensor.TYPE_AMBIENT_TEMPERATURE) {
             float c = event.values[0];
+            if (motionRemoval) motion.setTemperatureC(c);
             double dt = filterDt(ts);
             double alpha = dt / (1.0 / (2 * Math.PI * 0.02) + dt);
             lpTemp += alpha * (c - lpTemp);
@@ -614,6 +645,16 @@ class MultiChannelCapture implements SensorEventListener {
             magGMean += 0.01 * (mag - magGMean);
             pushChannel(CH_GMAG, ts, mag - magGMean);
         } else if (type == Sensor.TYPE_ACCELEROMETER || type == Sensor.TYPE_LINEAR_ACCELERATION) {
+            if (motionRemoval && type == Sensor.TYPE_ACCELEROMETER) {
+                motion.onAccel(ts, event.values[0], event.values[1], event.values[2]);
+            }
+            boolean fusionAccelOn = enabled[CH_AX] || enabled[CH_AY] || enabled[CH_AZ] || enabled[CH_AMAG];
+            if (!fusionAccelOn) return;
+            if ("linear".equals(gravityMode) && type == Sensor.TYPE_ACCELEROMETER
+                    && linearFusion == null
+                    && sensorManager.getDefaultSensor(Sensor.TYPE_LINEAR_ACCELERATION) != null) {
+                return;
+            }
             if (linearFusion != null && type == Sensor.TYPE_ACCELEROMETER) {
                 fusionAccel[0] = x; fusionAccel[1] = y; fusionAccel[2] = z;
                 // Orientation is updated on the gyroscope sample.
