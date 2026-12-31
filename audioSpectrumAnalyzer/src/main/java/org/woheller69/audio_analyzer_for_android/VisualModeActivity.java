@@ -117,6 +117,7 @@ public class VisualModeActivity extends AppCompatActivity {
         trace = new TraceView();
         root.addView(trace, new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 180));
         setContentView(root);
+        AppVersion.attach(this);
     }
 
     private EditText field(String value, String hint) {
@@ -358,6 +359,7 @@ public class VisualModeActivity extends AppCompatActivity {
             // Also save the ROI trace next to the frame.
             File t = new File(dir, f.getName().replace(".png", "_roi.csv"));
             java.io.FileWriter w = new java.io.FileWriter(t);
+            w.write("# " + AppVersion.full() + "\n");
             int n = Math.min(roiCount, roiTrace.length);
             for (int i = 0; i < n; i++) w.write(roiTrace[i] + "\n");
             w.close();

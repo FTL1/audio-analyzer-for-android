@@ -36,6 +36,7 @@ public class MyPreferences extends AppCompatActivity {
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
         setContentView(R.layout.settings_activity);
+        AppVersion.attach(this);
 
         ActionBar actionBar = getSupportActionBar();
         if (actionBar != null) {
@@ -107,6 +108,8 @@ public class MyPreferences extends AppCompatActivity {
                 rootPref.setVisible(rooted);
                 rootPref.setSummary(rooted ? RootAudioProbe.STUB : "Root not detected");
             }
+            androidx.preference.Preference versionPref = findPreference("appVersion");
+            if (versionPref != null) versionPref.setSummary(AppVersion.full());
             androidx.preference.Preference picker = findPreference("openSensorPicker");
             if (picker != null) {
                 picker.setOnPreferenceClickListener(new androidx.preference.Preference.OnPreferenceClickListener() {

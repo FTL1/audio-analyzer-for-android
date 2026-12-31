@@ -196,6 +196,7 @@ public final class MicChannelProbe {
     public static String toJson(String inventory, List<Attempt> attempts, String clap) {
         try {
             JSONObject root = new JSONObject();
+            root.put("appVersion", AppVersion.full());
             root.put("inventory", inventory);
             JSONArray arr = new JSONArray();
             for (Attempt a : attempts) {

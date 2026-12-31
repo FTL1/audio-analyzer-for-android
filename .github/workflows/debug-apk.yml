@@ -25,8 +25,8 @@ jobs:
       - name: Upload debug APK
         uses: actions/upload-artifact@v4
         with:
-          name: infraharmonic-detector-debug-apk
-          path: audioSpectrumAnalyzer/build/outputs/apk/debug/*.apk
+          name: infraharmonic-detector-0.6.${{ github.run_number }}-debug-apk
+          path: audioSpectrumAnalyzer/build/outputs/apk/debug/infraharmonic-detector-*-debug.apk
 
   serverTests:
     runs-on: ubuntu-latest

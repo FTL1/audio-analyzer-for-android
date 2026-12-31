@@ -58,6 +58,7 @@ public class CalibrationActivity extends AppCompatActivity {
         root.addView(btn("Write calibration clips", v -> writeClips()));
         scroll.addView(root);
         setContentView(scroll);
+        AppVersion.attach(this);
     }
 
     private TextView label(String t) {

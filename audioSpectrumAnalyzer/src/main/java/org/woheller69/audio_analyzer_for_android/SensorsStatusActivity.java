@@ -46,6 +46,7 @@ public class SensorsStatusActivity extends AppCompatActivity {
         scroll.addView(tv);
         root.addView(scroll);
         setContentView(root);
+        AppVersion.attach(this);
         setTitle("Sensors status");
 
         StringBuilder sb = new StringBuilder();

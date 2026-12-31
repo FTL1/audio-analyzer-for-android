@@ -157,6 +157,7 @@ public class SessionMapActivity extends AppCompatActivity implements SessionTran
         plot = new LocalPlot();
         root.addView(plot, new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 360));
         setContentView(scroll);
+        AppVersion.attach(this);
 
         if (ContextCompat.checkSelfPermission(this, Manifest.permission.ACCESS_FINE_LOCATION)
                 != PackageManager.PERMISSION_GRANTED
@@ -427,6 +428,7 @@ public class SessionMapActivity extends AppCompatActivity implements SessionTran
             File dir = getExternalFilesDir(Environment.DIRECTORY_DOCUMENTS);
             File f = new File(dir, "gnss_raw_" + deviceId + ".csv");
             FileWriter w = new FileWriter(f);
+            w.write("# " + AppVersion.full() + "\n");
             w.write("svid,receivedSvTimeNanos,adr_m,doppler_mps,adr_state\n");
             for (double[] row : gnss.rawRows()) {
                 w.write(String.format(Locale.US, "%.0f,%.1f,%.4f,%.4f,%.0f\n",
@@ -590,6 +592,7 @@ public class SessionMapActivity extends AppCompatActivity implements SessionTran
             File dir = getExternalFilesDir(Environment.DIRECTORY_DOCUMENTS);
             File out = new File(dir, "mesh_families_" + sessionId + ".csv");
             FileWriter w = new FileWriter(out);
+            w.write("# " + AppVersion.full() + "\n");
             w.write("family_hz,badge,devices,sensors,uncertainty_m,contributors,expected_accuracy_m,bearing_sigma_deg,tone_sigma_hz,detection_pd,band\n");
             if (lastMesh != null) {
                 double acc = lastAccuracy == null ? Double.NaN : lastAccuracy.expectedM;

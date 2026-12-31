@@ -62,8 +62,18 @@ public final class SessionBundle {
                 + "\"sensors\":\"" + sensors + "\","
                 + "\"sampleRateHz\":" + rateHz + ","
                 + "\"syncUncertaintyNs\":" + syncUncNs + ","
-                + "\"payloadSha256\":\"" + payloadSha + "\""
+                + "\"payloadSha256\":\"" + payloadSha + "\","
+                + "\"appVersion\":\"" + appVersion() + "\""
                 + "}";
+    }
+
+    private static String appVersion() {
+        try {
+            return BuildConfig.VERSION_NAME + " (" + BuildConfig.VERSION_CODE + ") "
+                    + BuildConfig.GIT_SHA + " " + BuildConfig.BUILD_DATE;
+        } catch (Throwable t) {
+            return "unknown";
+        }
     }
 
     public static void writeZip(File out, String manifestJson, String channelsCsv,

@@ -207,6 +207,10 @@
     <PreferenceCategory
         android:key="miscellaneous"
         android:title="@string/preference_miscellaneous" >
+        <Preference
+            android:key="appVersion"
+            android:title="App version"
+            android:summary="Shown at build time" />
         <CheckBoxPreference
             android:defaultValue="false"
             android:key="warnOverrun"

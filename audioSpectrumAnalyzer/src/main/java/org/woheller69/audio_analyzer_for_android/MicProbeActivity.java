@@ -133,6 +133,7 @@ public class MicProbeActivity extends AppCompatActivity implements SensorEventLi
                 LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f));
         setContentView(root);
         ViewCompat.requestApplyInsets(root);
+        AppVersion.attach(this);
     }
 
     private void click(View v) {
@@ -376,7 +377,7 @@ public class MicProbeActivity extends AppCompatActivity implements SensorEventLi
     }
 
     private void finishWith(String inv, String summary, String clap) {
-        StringBuilder sb = new StringBuilder(inv);
+        StringBuilder sb = new StringBuilder(AppVersion.header()).append(inv);
         sb.append("\nCapture attempts\n");
         if (attempts != null) {
             for (MicChannelProbe.Attempt a : attempts) {

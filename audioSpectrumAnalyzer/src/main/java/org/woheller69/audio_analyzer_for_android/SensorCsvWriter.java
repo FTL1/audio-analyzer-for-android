@@ -59,6 +59,7 @@ class SensorCsvWriter {
         sampleRateHz = hintHz > 0 ? hintHz : 1;
         try {
             writer = new BufferedWriter(new FileWriter(outPath));
+            writer.write("# " + AppVersion.full() + "\n");
             writer.write("# uncalibrated " + kind + " log\n");
             writer.write("# selected units after processing: " + units + "\n");
             writer.write("# raw v0/v1/v2: accel m/s^2, gyro rad/s, barometer hPa\n");

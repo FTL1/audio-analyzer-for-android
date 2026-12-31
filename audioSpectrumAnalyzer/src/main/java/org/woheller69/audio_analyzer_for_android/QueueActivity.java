@@ -36,6 +36,7 @@ public class QueueActivity extends AppCompatActivity {
         });
         root.addView(dash);
         setContentView(root);
+        AppVersion.attach(this);
         refresh();
     }
 

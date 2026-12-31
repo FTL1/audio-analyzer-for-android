@@ -132,6 +132,7 @@ public class AnalyzerActivity extends AppCompatActivity
 
         FreeDroidWarn.showWarningOnUpgrade(this, BuildConfig.VERSION_CODE);
         if (GithubStar.shouldShowStarDialog(this)) GithubStar.starDialog(this,"https://github.com/woheller69/audio-analyzer-for-android");
+        AppVersion.attach(this);
     }
 
     /**
