@@ -61,6 +61,7 @@
             android:title="Root audio extras"
             android:summary="Shown only if root is detected. Off by default. Mixer high-pass control is a stub." />
         <CheckBoxPreference android:defaultValue="false" android:key="fusionTempCompensate" android:title="Barometer linear temperature compensation" />
+        <CheckBoxPreference android:defaultValue="true" android:key="baroMotionRemoval" android:title="Barometer motion removal" android:summary="Subtract vertical motion using gravity and the accelerometer. On by default." />
         <EditTextPreference android:defaultValue="8888" android:key="shakePort" android:title="Shake UDP port" android:summary="Stored only; ingest is TODO" />
         <ListPreference android:defaultValue="accel_z" android:entries="@array/fusion_channel_names" android:entryValues="@array/fusion_channel_names" android:key="fusionPairA" android:title="Fusion pair A" android:summary="First channel for coherence, lag, and differential" />
         <ListPreference android:defaultValue="baro" android:entries="@array/fusion_channel_names" android:entryValues="@array/fusion_channel_names" android:key="fusionPairB" android:title="Fusion pair B" android:summary="Second channel; B is scaled and subtracted from A" />

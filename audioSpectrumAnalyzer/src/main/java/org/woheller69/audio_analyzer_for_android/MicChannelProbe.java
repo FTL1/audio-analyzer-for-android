@@ -34,7 +34,7 @@ public final class MicChannelProbe {
 
     public static String inventory(Context context) {
         StringBuilder sb = new StringBuilder();
-        sb.append("Pixel mic layout from the repair manual: Mic1 bottom by USB-C, Mic2 rear in the camera bar, Mic3 top edge.\n");
+        sb.append(ProbeBands.MIC_MAP);
         sb.append("AAudio/Oboe is not in this project. Probe uses AudioRecord only.\n\n");
         AudioManager am = (AudioManager) context.getSystemService(Context.AUDIO_SERVICE);
         if (am == null) return sb.append("AudioManager missing\n").toString();
@@ -210,6 +210,8 @@ public final class MicChannelProbe {
             }
             root.put("attempts", arr);
             root.put("clap", clap == null ? "" : clap);
+            root.put("micMap", ProbeBands.MIC_MAP);
+            root.put("report", clap == null ? "" : clap);
             return root.toString(2);
         } catch (Exception e) {
             return "{\"error\":\"" + e.getMessage() + "\"}";
