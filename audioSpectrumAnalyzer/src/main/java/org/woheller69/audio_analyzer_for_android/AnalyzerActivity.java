@@ -323,6 +323,12 @@ public class AnalyzerActivity extends AppCompatActivity
         } else if (itemId == R.id.menu_sensors) {
             startActivity(new Intent(this, SensorPickerActivity.class));
             return true;
+        } else if (itemId == R.id.menu_session) {
+            startActivity(new Intent(this, SessionMapActivity.class));
+            return true;
+        } else if (itemId == R.id.menu_visual) {
+            startActivity(new Intent(this, VisualModeActivity.class));
+            return true;
         } else {
             return super.onOptionsItemSelected(item);
         }

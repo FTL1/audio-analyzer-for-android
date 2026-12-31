@@ -64,7 +64,24 @@ Menu → **Sensors** opens the Fusion channel picker. Each supported input has a
 
 ### Extra sensors and confidence
 
-Fusion can also enable magnetometer (µT, detrended), uncalibrated accelerometer/gyroscope, temperature (ambient, or battery temperature labelled as a proxy), light (lux; the UI says if the sensor is too slow for 100/120 Hz flicker), stereo mic channels and L-R difference, optional camera vibration (CAMERA permission only when enabled, off by default), and USB audio input when a USB device is attached. Raspberry Shake UDP ingest is stubbed with a TODO. Multi-phone sync is on hold.
+Fusion can also enable magnetometer (µT, detrended), uncalibrated accelerometer/gyroscope, temperature (ambient, or battery temperature labelled as a proxy), light (lux; the UI says if the sensor is too slow for 100/120 Hz flicker), stereo mic channels and L-R difference, optional camera vibration (CAMERA permission only when enabled, off by default), and USB audio input when a USB device is attached. Raspberry Shake UDP ingest is stubbed with a TODO.
+
+### Multi-phone session
+
+Menu → **Multi-phone**. No Google Play Services: pairing, location, and maps use AOSP APIs and OpenStreetMap tiles via osmdroid, with a local x/y view if tiles are missing.
+
+1. On each phone, set the Sensors toggles first. A session captures every channel that phone has enabled, not only the mic, and stamps samples in GPS time when GNSS raw clock is locked.
+2. One phone taps **Lead**. Share the session by NFC payload where the platform still allows NDEF push, by the QR code, or by typing the `IH1|...` payload / `host:port` on the same Wi-Fi. Wi-Fi Direct group formation is stubbed; if there is no shared network, join the leader IP manually.
+3. **Capture** then **Share** sends the enabled channels. The leader aggregates. **Localize** uses every channel with usable SNR and cross-device coherence for the selected family (or `auto`), weighted by SNR, coherence, and timing uncertainty. The legend names the devices and sensors that contributed. A low-confidence result is drawn as an uncertainty region, not a pinpoint. Two phones show a low-confidence hyperbola midpoint only.
+4. Spacing circles use `lambda = c/f`, with `c` from the temperature sensor when the speed box is blank. Pair lines are green, amber, or red. Distances toggle between metres and feet.
+5. Time sync prefers `GnssMeasurement` / `GnssClock` mapped onto `elapsedRealtimeNanos`. Enable Developer options → Force full GNSS measurements. The app measures raw-measurement cadence because AOSP has no duty-cycle flag.
+6. Relative baselines use double-differenced pseudorange. Carrier-phase float RTK is not implemented.
+7. **Chirp** plays a short ranging chirp. Two-way distance and clock offset use the exchange math; agreement versus GNSS is shown when both exist. Real multi-phone chirp timing still needs device testing.
+8. Raw GNSS rows and the leader families CSV stay on the phone. Nothing is sent to a cloud service. Local Wi-Fi traffic stays on the session network.
+
+### Visual mode
+
+Menu → **Visual mode**. Separate from triangulation. Camera permission is requested only when this screen starts the camera. The torch strobes near a chosen frequency with an adjustable offset so motion can appear slowed. The screen measures how fast the torch can switch and limits or warns if the request is faster. A downscaled camera view applies a temporal band-pass around the chosen frequency and magnifies that motion, with the ROI vibration trace underneath. **Save** writes a PNG frame and the ROI trace locally. Camera and torch raise battery use and heat.
 
 Menu → Sensors status lists every sensor from `getSensorList` with vendor, max rate, resolution and range, plus live fusion rates, jitter and Nyquist when fusion has run.
 
@@ -109,12 +126,16 @@ Original project copyright and Apache 2.0 license are unchanged. Sensor-mode add
 * Microphone, of course, in microphone mode.
 * `HIGH_SAMPLING_RATE_SENSORS` so accelerometer and gyroscope can be read faster than 200 Hz on Android 12+.
 * External storage (e.g MicroSD card), if you want to record microphone WAV files. Sensor CSV logs are written to the app-specific documents directory.
+* Location, for GNSS time and phone positions in a multi-phone session.
+* Camera, only when camera vibration, Visual mode, or a camera toggle is used.
+* Network and Wi-Fi state, for local phone-to-phone sessions and OpenStreetMap tiles.
+* NFC, optional, for tap-to-share of the session payload.
 
 ## Privacy
 
 ### Information we collect and you share
 
-This app does not send any personal or non-personal information in any form over network. 
+This app does not send data to a cloud service. A multi-phone session sends enabled sensor windows, positions, and session messages to the other phones on the local Wi-Fi network only. 
 
 Only with user's permission and explicit order, this app can store microphone data on the user's device.
 

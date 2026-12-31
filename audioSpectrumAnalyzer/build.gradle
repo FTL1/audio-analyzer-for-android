@@ -9,8 +9,8 @@ android {
         applicationId "org.ftl1.infraharmonic"
         minSdkVersion 14
         targetSdk 35
-        versionCode 340
-        versionName "3.4-fusion"
+        versionCode 350
+        versionName "3.5-mesh"
     }
 
     compileOptions {
@@ -44,5 +44,7 @@ dependencies {
     implementation 'androidx.appcompat:appcompat:1.6.1'  //1.7.1 requires minSDK 21
     implementation 'androidx.preference:preference:1.2.1'
     implementation 'com.github.woheller69:FreeDroidWarn:V1.10'
+    implementation 'org.osmdroid:osmdroid-android:6.1.18'
+    implementation 'com.google.zxing:core:3.5.3'
     testImplementation 'junit:junit:4.13.2'
 }

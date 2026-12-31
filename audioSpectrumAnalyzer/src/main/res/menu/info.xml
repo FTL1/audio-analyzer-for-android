@@ -57,6 +57,22 @@
         app:showAsAction="ifRoom"/>
 
     <item
+        android:id="@+id/menu_session"
+        android:enabled="true"
+        android:icon="@android:drawable/ic_menu_manage"
+        android:menuCategory="container"
+        android:title="Multi-phone"
+        android:titleCondensed="phones"/>
+
+    <item
+        android:id="@+id/menu_visual"
+        android:enabled="true"
+        android:icon="@android:drawable/ic_menu_manage"
+        android:menuCategory="container"
+        android:title="Visual mode"
+        android:titleCondensed="visual"/>
+
+    <item
         android:id="@+id/menu_harmonics"
         android:enabled="true"
         android:icon="@android:drawable/ic_menu_manage"
