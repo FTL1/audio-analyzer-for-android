@@ -8,3 +8,12 @@ cryptography==44.0.0
 scipy>=1.14
 obspy>=1.4
 pyroomacoustics>=0.10
+redvox
+gnss-lib-py
+pisces
+ipython
+numba
+pyproj
+scikit-learn
+pathos
+infrapy @ git+https://github.com/LANL-Seismoacoustics/infrapy.git@v0.3.4

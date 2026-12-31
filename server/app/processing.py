@@ -50,9 +50,14 @@ def gcc_phat(a: np.ndarray, b: np.ndarray, fs: float) -> float:
     R /= np.maximum(np.abs(R), 1e-12)
     cc = np.fft.irfft(R, n)
     k = int(np.argmax(cc))
-    if k > n // 2:
-        k -= n
-    return k / fs
+    prev = cc[(k - 1) % n]
+    nxt = cc[(k + 1) % n]
+    denom = prev - 2 * cc[k] + nxt
+    delta = 0.0 if abs(denom) < 1e-18 else 0.5 * (prev - nxt) / denom
+    lag = k + float(np.clip(delta, -1, 1))
+    if lag > n / 2:
+        lag -= n
+    return lag / fs
 
 
 def multilaterate(phones: List[Tuple[float, float]], tdoa: List[float], speed: float) -> Dict:
@@ -123,12 +128,5 @@ def track_families(freqs: np.ndarray, power: np.ndarray, previous: List[float]) 
 
 
 def rtk_hook(rinex_dir: str | None = None) -> Dict:
-    """RTKLIB post-processing hook. Does not bundle RTKLIB."""
-    import shutil
-    exe = shutil.which("rnx2rtkp")
-    if not exe:
-        return {
-            "status": "stub",
-            "detail": "RTKLIB rnx2rtkp is not installed. Carrier-phase post-processing is not run. Install RTKLIB and place RINEX in the session folder to enable this hook.",
-        }
-    return {"status": "available", "executable": exe, "rinex_dir": rinex_dir}
+    from .integrations import rtk_baseline
+    return rtk_baseline(rinex_dir)

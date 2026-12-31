@@ -8,6 +8,7 @@ android {
     defaultConfig {
         applicationId "org.ftl1.infraharmonic"
         minSdkVersion 14
+        multiDexEnabled true
         targetSdk 35
         versionCode 350
         versionName "3.5-mesh"
@@ -41,10 +42,16 @@ android {
 dependencies {
     implementation project(':FFTLibrary')
     implementation 'androidx.legacy:legacy-support-v4:1.0.0'
+    implementation 'androidx.multidex:multidex:2.0.1'
     implementation 'androidx.appcompat:appcompat:1.6.1'  //1.7.1 requires minSDK 21
     implementation 'androidx.preference:preference:1.2.1'
     implementation 'com.github.woheller69:FreeDroidWarn:V1.10'
     implementation 'org.osmdroid:osmdroid-android:6.1.18'
     implementation 'com.google.zxing:core:3.5.3'
+    implementation('com.github.wendykierp:JTransforms:3.1') {
+        exclude group: 'org.apache.commons', module: 'commons-math3'
+    }
+    implementation 'com.github.KalebKE:FSensor:v2.2'
+    implementation 'be.tarsos.dsp:core:2.5'
     testImplementation 'junit:junit:4.13.2'
 }

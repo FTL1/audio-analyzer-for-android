@@ -22,6 +22,9 @@ allprojects {
         maven {
             setUrl("https://jitpack.io")
         }
+        maven {
+            url 'https://mvn.0110.be/releases'
+        }
     }
     tasks.withType(JavaCompile) {
         options.compilerArgs << "-Xlint:unchecked" << "-Xlint:deprecation"

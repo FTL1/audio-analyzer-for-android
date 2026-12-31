@@ -34,6 +34,8 @@ Or via this link (with fees)
 
 > A fork of [Audio Spectrum Analyzer for Android](https://github.com/woheller69/audio-analyzer-for-android/) by woheller69 (see README.old for the original readme). Upstream copyright and the Apache 2.0 license are unchanged. The GitHub repository name is unchanged.
 
+The combined app is GPL-3.0-or-later where GPL components are incorporated. Upstream Apache 2.0 notices and woheller69 attribution remain in LICENSE and NOTICE.
+
 The installed app name is **Infraharmonic Detector**. The application id is `org.ftl1.infraharmonic`, so it can sit alongside the original Audio Spectrum Analyzer.
 
 ## This fork: microphone plus uncalibrated motion and pressure sensors

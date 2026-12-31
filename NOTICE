@@ -1,0 +1,32 @@
+Infraharmonic Detector third-party components
+
+The combined Android app is distributed under GPL-3.0-or-later because it incorporates TarsosDSP and follows phyphox capture-timing practice. Upstream Audio Spectrum Analyzer code remains under Apache License 2.0. Copyright and attribution for thinkingcow, bewantbe, and woheller69 are retained. See LICENSE for the upstream Apache text and LICENSE.GPL for the GPL text.
+
+Component                         Version                         License
+--------------------------------  ------------------------------  --------------------------
+Audio Spectrum Analyzer           upstream woheller69             Apache-2.0
+FSensor                           v2.2                            Apache-2.0
+JTransforms                       3.1                             BSD-2-Clause
+TarsosDSP                         2.5                             GPL-3.0
+phyphox Android                   timing pattern, attributed      GPL-3.0
+osmdroid                          6.1.18                          Apache-2.0
+ZXing core                        3.5.3                           Apache-2.0
+Apache Commons Math               3.6.1                           Apache-2.0
+AndroidX AppCompat / Preference   1.6.1 / 1.2.1                   Apache-2.0
+FreeDroidWarn                     V1.10                           see upstream
+
+Server:
+infrapy                           v0.3.4                          MIT (LANL / Triad)
+pyroomacoustics                   >=0.10                          MIT
+ObsPy                             >=1.4                           LGPL-3.0
+SciPy                             >=1.14                          BSD-3-Clause
+gnss_lib_py                       current PyPI                    MIT
+rtklib-py                         vendored src                    MIT
+redvox Python SDK                 3.8.x                           Apache-2.0
+FastAPI                           0.115.6                         MIT
+NumPy                             2.2.1                           BSD-3-Clause
+
+Syncthing was not adopted. The existing store-and-forward queue already does resumable local transfer, and Syncthing would add a separate sync daemon.
+FSensor v2.2 provides complementary and Kalman fusion. Madgwick/EKF are in FSensor 3.x, which is a Kotlin Multiplatform release and was not used with this Java/minSdk 14 app.
+Current infrapy master requires Python >= 3.14. The server pins infrapy v0.3.4, which imports on Python 3.12.
+rtklib-py computes PPK only from RINEX. Phone GNSS CSV is not RINEX, so the hook reports needs-rinex until those files are supplied.

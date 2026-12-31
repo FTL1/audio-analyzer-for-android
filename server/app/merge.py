@@ -8,6 +8,7 @@ from typing import Dict, List
 import numpy as np
 
 from .accuracy import report as accuracy_report
+from .integrations import gnss_summary, infrapy_status, redvox_export, redvox_import, rtk_baseline
 from .processing import coherence, gcc_phat, multilaterate, rtk_hook, speed_of_sound, track_families, welch_power
 from .store import session_bundles
 
@@ -104,4 +105,20 @@ def merge_session(session_id: str, family_hz: float = 30.0) -> Dict:
     src = result["source"] or {}
     source_xy = (src.get("x", 0.0), src.get("y", 0.0))
     result["accuracy"] = accuracy_report(devices, source_xy, speed_of_sound(20), family_hz)
+    result["rtk"] = rtk_baseline(None)
+    result["infrapy"] = infrapy_status()
+    if series:
+        blob = redvox_export(series[0]["x"], float(bundles[0]["manifest"].get("sampleRateHz") or 100), series[0]["device_id"])
+        samples, rate = redvox_import(blob)
+        result["redvox"] = {"samples": len(samples), "sample_rate_hz": rate, "roundtrip": len(samples) == len(series[0]["x"])}
+    if bundles:
+        result["gnss"] = gnss_summary(bundles[0]["tables"].get("gnss.csv", ""))
+    if len(series) >= 3:
+        try:
+            from .integrations import pra_bearing
+            sigs = np.vstack([s["x"][:256] for s in series[:3]])
+            mics = np.array(xy[:3], dtype=float)
+            result["pra_bearing"] = pra_bearing(sigs, mics, 100.0, speed_of_sound(20))
+        except Exception as exc:
+            result["pra_bearing"] = {"library": "pyroomacoustics", "error": str(exc)}
     return result

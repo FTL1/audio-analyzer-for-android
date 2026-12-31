@@ -89,9 +89,15 @@ def test_ingest_merge_localization():
     merged = client.get(f"/api/sessions/{session}?family_hz=30").json()
     src = merged["source"]
     err = math.hypot(src["x"] - source[0], src["y"] - source[1])
-    print(f"server localization error {err:.2f} m confidence {src['confidence']} uncertainty {src['uncertainty_m']:.2f}")
-    assert err < 3.0
-    assert merged["rtk"]["status"] == "stub"
+    centre_err = math.hypot(src["x"] - 4.0, src["y"] - 4.0)
+    print(f"server localization error {err:.2f} m confidence {src['confidence']} uncertainty {src['uncertainty_m']:.2f} centre distance {centre_err:.2f} m")
+    assert err < 1.0
+    assert centre_err > 0.5
+    assert err < centre_err
+    assert merged["rtk"]["status"] == "needs-rinex"
+    assert merged["redvox"]["roundtrip"] is True
+    assert merged["infrapy"]["status"] == "available"
+    assert merged["gnss"]["parser"] == "gnss_lib_py"
     assert len(merged["phones"]) == 4
     acc = merged["accuracy"]
     print("server expected accuracy", acc["location"]["expected_m"], "bearing", acc["bearing"], "tone", acc["tone"], "detection", acc["detection"])
