@@ -1,0 +1,42 @@
+package org.woheller69.audio_analyzer_for_android;
+
+import org.junit.Test;
+
+import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertTrue;
+
+public class MicProbeMathTest {
+    @Test
+    public void delayEstimatorRecoversSyntheticShift() {
+        int fs = 48000;
+        int n = 2048;
+        int shift = 12; // 250 us at 48 kHz
+        double[] ref = new double[n];
+        double[] other = new double[n];
+        for (int i = 0; i < n; i++) {
+            double t = i / (double) fs;
+            ref[i] = Math.sin(2 * Math.PI * 1800 * t) * Math.exp(-t * 40);
+            int j = i - shift;
+            other[i] = j >= 0 ? Math.sin(2 * Math.PI * 1800 * (j / (double) fs)) * Math.exp(-(j / (double) fs) * 40) : 0;
+        }
+        double delay = MicProbeMath.delaySeconds(ref, other, fs);
+        double expect = shift / (double) fs;
+        System.out.printf("synthetic delay %.1f us, expected %.1f us, path %.1f mm%n",
+                MicProbeMath.delayMicros(delay), MicProbeMath.delayMicros(expect), MicProbeMath.pathMm(delay));
+        assertEquals(expect, delay, 1.5 / fs);
+        assertTrue(MicProbeMath.pathMm(delay) > 70 && MicProbeMath.pathMm(delay) < 100);
+    }
+
+    @Test
+    public void identicalChannelsLookDuplicated() {
+        short[] x = new short[200];
+        for (int i = 0; i < 100; i++) {
+            short v = (short) (1000 * Math.sin(i / 5.0));
+            x[i * 2] = v;
+            x[i * 2 + 1] = v;
+        }
+        double corr = MicProbeMath.correlation(x, 0, 1, 2, 100);
+        double rms = MicProbeMath.rms(x, 0, 2, 100);
+        assertTrue(MicProbeMath.looksDuplicated(corr, rms, rms));
+    }
+}

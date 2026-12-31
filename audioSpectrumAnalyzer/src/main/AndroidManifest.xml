@@ -69,6 +69,10 @@
             android:label="Sensors status"
             android:parentActivityName="org.woheller69.audio_analyzer_for_android.AnalyzerActivity" />
         <activity
+            android:name="org.woheller69.audio_analyzer_for_android.MicProbeActivity"
+            android:label="Mic channel probe"
+            android:parentActivityName="org.woheller69.audio_analyzer_for_android.SensorsStatusActivity" />
+        <activity
             android:name="org.woheller69.audio_analyzer_for_android.SessionMapActivity"
             android:label="Multi-phone"
             android:parentActivityName="org.woheller69.audio_analyzer_for_android.AnalyzerActivity" />

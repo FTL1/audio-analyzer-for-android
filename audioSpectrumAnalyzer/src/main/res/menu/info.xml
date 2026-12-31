@@ -105,6 +105,14 @@
         android:titleCondensed="level"/>
 
     <item
+        android:id="@+id/menu_micprobe"
+        android:enabled="true"
+        android:icon="@android:drawable/ic_menu_manage"
+        android:menuCategory="container"
+        android:title="Mic channel probe"
+        android:titleCondensed="mics"/>
+
+    <item
         android:id="@+id/menu_privacy"
         android:enabled="true"
         android:icon="@android:drawable/ic_menu_manage"

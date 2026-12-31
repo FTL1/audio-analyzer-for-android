@@ -320,6 +320,9 @@ public class AnalyzerActivity extends AppCompatActivity
         } else if (itemId == R.id.menu_levelcal) {
             startActivity(new Intent(this, CalibrationActivity.class));
             return true;
+        } else if (itemId == R.id.menu_micprobe) {
+            startActivity(new Intent(this, MicProbeActivity.class));
+            return true;
         } else if (itemId == R.id.menu_harmonics) {
             showHarmonicFamilies();
             return true;
