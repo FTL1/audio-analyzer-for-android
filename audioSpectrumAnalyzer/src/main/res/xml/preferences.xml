@@ -13,12 +13,43 @@
             android:title="@string/preference_keepScreenOn_2" />
 
         <ListPreference
+            android:defaultValue="microphone"
+            android:entries="@array/input_source_names"
+            android:entryValues="@array/input_source_values"
+            android:key="inputSource"
+            android:summary="@string/preference_inputSource_1"
+            android:title="@string/preference_inputSource_2" />
+        <ListPreference
             android:defaultValue="@string/audio_source_id_default"
             android:entries="@array/audio_source"
             android:entryValues="@array/audio_source_id"
             android:key="audioSource"
             android:summary="@string/preference_audioSource_1"
             android:title="@string/preference_audioSource_2" />
+        <ListPreference
+            android:defaultValue="z"
+            android:entries="@array/sensor_axis_names"
+            android:entryValues="@array/sensor_axis_values"
+            android:key="sensorAxis"
+            android:summary="@string/preference_sensorAxis_1"
+            android:title="@string/preference_sensorAxis_2" />
+        <ListPreference
+            android:defaultValue="linear"
+            android:entries="@array/accel_gravity_names"
+            android:entryValues="@array/accel_gravity_values"
+            android:key="accelGravityMode"
+            android:summary="@string/preference_accelGravity_1"
+            android:title="@string/preference_accelGravity_2" />
+        <Preference
+            android:key="openSensorPicker"
+            android:title="Fusion channels / sensors"
+            android:summary="Open the sensor list to toggle Fusion inputs" />
+        <CheckBoxPreference android:defaultValue="false" android:key="fusionTempCompensate" android:title="Barometer linear temperature compensation" />
+        <EditTextPreference android:defaultValue="8888" android:key="shakePort" android:title="Shake UDP port" android:summary="Stored only; ingest is TODO" />
+        <ListPreference android:defaultValue="accel_z" android:entries="@array/fusion_channel_names" android:entryValues="@array/fusion_channel_names" android:key="fusionPairA" android:title="Fusion pair A" android:summary="First channel for coherence, lag, and differential" />
+        <ListPreference android:defaultValue="baro" android:entries="@array/fusion_channel_names" android:entryValues="@array/fusion_channel_names" android:key="fusionPairB" android:title="Fusion pair B" android:summary="Second channel; B is scaled and subtracted from A" />
+        <ListPreference android:defaultValue="ls" android:entries="@array/fusion_cancel_names" android:entryValues="@array/fusion_cancel_values" android:key="fusionCancelMode" android:title="Fusion cancel mode" />
+        <ListPreference android:defaultValue="overlay" android:entries="@array/fusion_view_names" android:entryValues="@array/fusion_view_values" android:key="fusionView" android:title="Fusion plot" />
         <ListPreference
             android:defaultValue="@string/wnd_func_default"
             android:entries="@array/wnd_func_names"

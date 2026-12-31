@@ -10,6 +10,14 @@
     <uses-permission android:name="android.permission.RECORD_AUDIO" />
     <uses-permission android:name="android.permission.WRITE_EXTERNAL_STORAGE" />
     <uses-permission android:name="android.permission.VIBRATE" />
+    <uses-permission android:name="android.permission.HIGH_SAMPLING_RATE_SENSORS" />
+    <uses-permission android:name="android.permission.CAMERA" />
+    <uses-feature android:name="android.hardware.camera" android:required="false" />
+    <uses-feature android:name="android.hardware.sensor.compass" android:required="false" />
+
+    <uses-feature android:name="android.hardware.sensor.accelerometer" android:required="false" />
+    <uses-feature android:name="android.hardware.sensor.gyroscope" android:required="false" />
+    <uses-feature android:name="android.hardware.sensor.barometer" android:required="false" />
 
     <application
         android:allowBackup="true"
@@ -36,6 +44,14 @@
                 android:name="android.support.PARENT_ACTIVITY"
                 android:value="org.woheller69.audio_analyzer_for_android.AnalyzerActivity" />
         </activity>
+        <activity
+            android:name="org.woheller69.audio_analyzer_for_android.SensorPickerActivity"
+            android:label="Sensors"
+            android:parentActivityName="org.woheller69.audio_analyzer_for_android.AnalyzerActivity" />
+        <activity
+            android:name="org.woheller69.audio_analyzer_for_android.SensorsStatusActivity"
+            android:label="Sensors status"
+            android:parentActivityName="org.woheller69.audio_analyzer_for_android.AnalyzerActivity" />
         <activity
             android:name="org.woheller69.audio_analyzer_for_android.InfoRecActivity"
             android:label="@string/title_activity_info_rec"

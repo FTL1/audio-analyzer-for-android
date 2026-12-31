@@ -75,7 +75,14 @@ public class AnalyzerActivity extends AppCompatActivity
     private GestureDetectorCompat mDetector;
     private SetCursorFreqDialog setCursorFreqDialog;
 
-    private AnalyzerParameters analyzerParam = null;
+    AnalyzerParameters analyzerParam = null;
+    private String lastAppliedInputSource = null;
+
+    volatile double[][] fusionOverlay;
+    volatile String[] fusionOverlayLabels;
+    volatile String fusionSummary = "";
+    volatile String fusionFamiliesText = "";
+    volatile ConfidenceMath.Zone[] fusionZones;
 
     double dtRMS = 0;
     double dtRMSFromFT = 0;
@@ -229,6 +236,11 @@ public class AnalyzerActivity extends AppCompatActivity
     }
 
     void fillFftCalibration(AnalyzerParameters _analyzerParam, CalibrationLoad _calibLoad) {
+        if (_analyzerParam != null && (_analyzerParam.isSensorInput() || _analyzerParam.isFusionInput())) {
+            _analyzerParam.micGainDB = null;
+            _analyzerParam.calibName = null;
+            return;
+        }
         if (_calibLoad.freq == null || _calibLoad.freq.length == 0 || _analyzerParam == null) {
             return;
         }
@@ -304,6 +316,12 @@ public class AnalyzerActivity extends AppCompatActivity
             return true;
         } else if (itemId == R.id.menu_calibration) {
             selectFile(REQUEST_CALIB_LOAD);
+            return true;
+        } else if (itemId == R.id.menu_harmonics) {
+            showHarmonicFamilies();
+            return true;
+        } else if (itemId == R.id.menu_sensors) {
+            startActivity(new Intent(this, SensorPickerActivity.class));
             return true;
         } else {
             return super.onOptionsItemSelected(item);
@@ -427,6 +445,87 @@ public class AnalyzerActivity extends AppCompatActivity
         }
 
         analyzerParam.audioSourceId = Integer.parseInt(sharedPref.getString("audioSource", Integer.toString(analyzerParam.RECORDER_AGC_OFF)));
+        analyzerParam.inputSource = sharedPref.getString("inputSource", AnalyzerParameters.INPUT_MICROPHONE);
+        analyzerParam.sensorAxis = sharedPref.getString("sensorAxis", "z");
+        analyzerParam.accelGravityMode = sharedPref.getString("accelGravityMode", "linear");
+        analyzerParam.fusionPairA = sharedPref.getString("fusionPairA", "accel_z");
+        analyzerParam.fusionPairB = sharedPref.getString("fusionPairB", "baro");
+        analyzerParam.fusionCancelMode = sharedPref.getString("fusionCancelMode", "ls");
+        analyzerParam.fusionView = sharedPref.getString("fusionView", "overlay");
+        SensorChannelPrefs.migrate(this);
+        analyzerParam.fusionChannels = SensorChannelPrefs.loadChannels(sharedPref);
+        analyzerParam.fusionTempCompensate = sharedPref.getBoolean("fusionTempCompensate", false);
+        analyzerParam.fusionUsbMic = sharedPref.getBoolean("fusionUsbMic", false);
+        analyzerParam.fusionCamera = sharedPref.getBoolean("fusionCamera", false)
+                || analyzerParam.fusionChannels[MultiChannelCapture.CH_CAMERA];
+        analyzerParam.fusionShake = sharedPref.getBoolean("fusionShake", false);
+        try {
+            analyzerParam.shakePort = Integer.parseInt(sharedPref.getString("shakePort", "8888"));
+        } catch (NumberFormatException e) {
+            analyzerParam.shakePort = 8888;
+        }
+        if (analyzerParam.isFusionInput()) {
+            analyzerParam.isAWeighting = false;
+            analyzerParam.micGainDB = null;
+            analyzerParam.calibName = null;
+            analyzerParam.dbRefLabel = "dB re channel noise floor";
+            analyzerParam.sensorUnit = "fused";
+            if (lastAppliedInputSource == null || !lastAppliedInputSource.equals(analyzerParam.inputSource)) {
+                analyzerParam.fftLen = AnalyzerParameters.recommendFftLen(200.0);
+                analyzerParam.overlapPercent = 87.5;
+                analyzerParam.hopLen = (int)(analyzerParam.fftLen*(1 - analyzerParam.overlapPercent/100) + 0.5);
+                SharedPreferences.Editor ed = sharedPref.edit();
+                ed.putInt("button_fftlen", analyzerParam.fftLen);
+                ed.putString("fft_overlap_percent", "87.5");
+                ed.putString("freq_scaling_mode", "log");
+                ed.apply();
+                ((Button) findViewById(R.id.button_fftlen)).setText(Integer.toString(analyzerParam.fftLen));
+                SelectorText axisMode = (SelectorText) findViewById(R.id.freq_scaling_mode);
+                axisMode.setValue("log");
+            }
+        } else if (analyzerParam.isSensorInput()) {
+            analyzerParam.isAWeighting = false;
+            analyzerParam.micGainDB = null;
+            analyzerParam.calibName = null;
+            if (AnalyzerParameters.INPUT_GYROSCOPE.equals(analyzerParam.inputSource)) {
+                analyzerParam.dbRefLabel = "dB re 1 rad/s";
+                analyzerParam.sensorUnit = "rad/s";
+            } else if (AnalyzerParameters.INPUT_BAROMETER.equals(analyzerParam.inputSource)) {
+                analyzerParam.dbRefLabel = "dB re 1 Pa";
+                analyzerParam.sensorUnit = "Pa";
+            } else if (AnalyzerParameters.INPUT_MAGNETOMETER.equals(analyzerParam.inputSource)) {
+                analyzerParam.dbRefLabel = "dB re 1 uT";
+                analyzerParam.sensorUnit = "uT";
+            } else if (AnalyzerParameters.INPUT_LIGHT.equals(analyzerParam.inputSource)) {
+                analyzerParam.dbRefLabel = "dB re 1 lux";
+                analyzerParam.sensorUnit = "lux";
+            } else if (AnalyzerParameters.INPUT_TEMPERATURE.equals(analyzerParam.inputSource)) {
+                analyzerParam.dbRefLabel = "dB re 1 C";
+                analyzerParam.sensorUnit = "C";
+            } else {
+                analyzerParam.dbRefLabel = "dB re 1 m/s^2";
+                analyzerParam.sensorUnit = "m/s^2";
+            }
+            if (lastAppliedInputSource == null || !lastAppliedInputSource.equals(analyzerParam.inputSource)) {
+                double guess = AnalyzerParameters.INPUT_BAROMETER.equals(analyzerParam.inputSource) ? 25.0 : 400.0;
+                analyzerParam.fftLen = AnalyzerParameters.recommendFftLen(guess);
+                analyzerParam.overlapPercent = 87.5;
+                analyzerParam.hopLen = (int)(analyzerParam.fftLen*(1 - analyzerParam.overlapPercent/100) + 0.5);
+                SharedPreferences.Editor ed = sharedPref.edit();
+                ed.putInt("button_fftlen", analyzerParam.fftLen);
+                ed.putString("fft_overlap_percent", "87.5");
+                ed.putString("freq_scaling_mode", "log");
+                ed.apply();
+                ((Button) findViewById(R.id.button_fftlen)).setText(Integer.toString(analyzerParam.fftLen));
+                SelectorText axisMode = (SelectorText) findViewById(R.id.freq_scaling_mode);
+                axisMode.setValue("log");
+            }
+        } else {
+            analyzerParam.dbRefLabel = "dBFS";
+            analyzerParam.sensorUnit = "";
+            analyzerParam.nyquistHz = 0;
+        }
+        lastAppliedInputSource = analyzerParam.inputSource;
         analyzerParam.wndFuncName = sharedPref.getString("windowFunction", "Hanning");
         analyzerParam.spectrogramDuration = Double.parseDouble(sharedPref.getString("spectrogramDuration",
                 Double.toString(6.0)));
@@ -776,6 +875,74 @@ public class AnalyzerActivity extends AppCompatActivity
         samplingThread.start();
     }
 
+    void setFusionOverlay(double[][] overlay, String[] labels, double[] fused,
+                          FusionMath.PairResult pair, java.util.List<FusionMath.HarmonicFamily> families,
+                          double fs) {
+        fusionOverlay = overlay;
+        fusionOverlayLabels = labels;
+        StringBuilder sb = new StringBuilder();
+        sb.append(String.format(java.util.Locale.US,
+                "UNCALIBRATED fusion  grid %.1f Hz  Nyquist %.1f Hz  mic<20 Hz weak\n", fs, fs / 2.0));
+        if (pair != null) {
+            sb.append(String.format(java.util.Locale.US,
+                    "pair lag %.3f s  corr %.2f  cancel %.1f dB  scale %.3f",
+                    pair.bestLagSec, pair.bestCorr, pair.cancelDb, pair.lsScale));
+        }
+        fusionSummary = sb.toString();
+        StringBuilder fam = new StringBuilder();
+        fam.append("UNCALIBRATED harmonic families. Artefact flags are TBD heuristics, not certainty.\n\n");
+        if (families == null || families.isEmpty()) {
+            fam.append("No families yet.");
+        } else {
+            for (FusionMath.HarmonicFamily f : families) {
+                fam.append(FusionMath.formatFamily(f, labels)).append("\n");
+            }
+        }
+        fusionFamiliesText = fam.toString();
+    }
+
+    void showHarmonicFamilies() {
+        String text = fusionFamiliesText == null || fusionFamiliesText.length() == 0
+                ? "Switch Input source to Fusion, then wait for spectra."
+                : fusionFamiliesText;
+        new androidx.appcompat.app.AlertDialog.Builder(this)
+                .setTitle("Harmonic families")
+                .setMessage(text)
+                .setNegativeButton(R.string.dismiss, null)
+                .show();
+    }
+
+    void onSensorRateReady(final AnalyzerParameters p) {
+        final java.util.concurrent.CountDownLatch latch = new java.util.concurrent.CountDownLatch(1);
+        runOnUiThread(new Runnable() {
+            @Override
+            public void run() {
+                ((Button) findViewById(R.id.button_sample_rate)).setText(Integer.toString(p.sampleRate));
+                ((Button) findViewById(R.id.button_fftlen)).setText(Integer.toString(p.fftLen));
+                analyzerViews.setupView(p);
+                double nyquist = p.nyquistHz > 0 ? p.nyquistHz : p.sampleRate / 2.0;
+                double fMax = Math.min(100.0, nyquist);
+                double fMin = 0.0;
+                try {
+                    double[] current = analyzerViews.graphView.getViewPhysicalRange();
+                    double[] def = analyzerViews.graphView.getViewPhysicalRange();
+                    current[0] = fMin;
+                    current[1] = fMax;
+                    analyzerViews.graphView.setViewRange(current, def);
+                } catch (Exception e) {
+                    Log.w(TAG, "onSensorRateReady(): could not set view range", e);
+                }
+                analyzerViews.invalidateGraphView();
+                latch.countDown();
+            }
+        });
+        try {
+            latch.await(2, java.util.concurrent.TimeUnit.SECONDS);
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+        }
+    }
+
     // For preventing infinity loop: onResume() -> requestPermissions() -> onRequestPermissionsResult() -> onResume()
     private int count_permission_request = 0;
 
@@ -785,6 +952,17 @@ public class AnalyzerActivity extends AppCompatActivity
     //   https://developer.android.com/training/permissions/requesting.html
     //   https://developer.android.com/guide/topics/permissions/requesting.html
     private boolean checkAndRequestPermissions() {
+        if (analyzerParam != null && analyzerParam.isSensorInput()) {
+            return true;
+        }
+        if (analyzerParam != null && analyzerParam.isFusionInput() && analyzerParam.fusionCamera
+                && ContextCompat.checkSelfPermission(this, Manifest.permission.CAMERA) != PackageManager.PERMISSION_GRANTED) {
+            ActivityCompat.requestPermissions(this, new String[]{Manifest.permission.CAMERA}, 3);
+            return false;
+        }
+        if (analyzerParam != null && analyzerParam.isFusionInput() && !analyzerParam.needsMicrophone()) {
+            return true;
+        }
         if (ContextCompat.checkSelfPermission(AnalyzerActivity.this, Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
             Log.w(TAG, "Permission RECORD_AUDIO denied. Trying  to request...");
             if (count_permission_request < 3) {

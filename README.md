@@ -30,9 +30,58 @@ Or via this link (with fees)
 | **Whisper** | **Seamless** | |
 | [<img src="https://github.com/woheller69/whisperIME/blob/master/fastlane/metadata/android/en-US/images/icon.png" width="50">](https://f-droid.org/packages/org.woheller69.whisper/) | [<img src="https://github.com/woheller69/seamless/blob/master/fastlane/metadata/android/en-US/images/icon.png" width="50">](https://f-droid.org/packages/org.woheller69.seemless/) | |
 
-# Audio Spectrum Analyzer for Android
+# Infraharmonic Detector
 
->  A fork of [Audio spectrum Analyzer for Android](https://code.google.com/p/audio-analyzer-for-android/) (See README.old for its original readme)
+> A fork of [Audio Spectrum Analyzer for Android](https://github.com/woheller69/audio-analyzer-for-android/) by woheller69 (see README.old for the original readme). Upstream copyright and the Apache 2.0 license are unchanged. The GitHub repository name is unchanged.
+
+The installed app name is **Infraharmonic Detector**. The application id is `org.ftl1.infraharmonic`, so it can sit alongside the original Audio Spectrum Analyzer.
+
+## This fork: microphone plus uncalibrated motion and pressure sensors
+
+This personal fork keeps the original microphone analyser and adds three extra input sources for low-frequency work, plus a fusion mode that records several sensors at once. All sensor readings are **uncalibrated**. Spectrum dB* is relative to a stated unit reference, not a laboratory calibration. Android microphones roll off at low frequency, so mic data below about 20 Hz is weak.
+
+| Input | Sensor | Units | Best for |
+| --- | --- | --- | --- |
+| Microphone | existing `AudioRecord` path | dBFS | Audible sound, plus some low end the mic can still hear |
+| Accelerometer | `TYPE_LINEAR_ACCELERATION`, or raw accel + high-pass | m/s², dB re 1 m/s² | Structure-borne vibration, phone/body motion |
+| Gyroscope | `TYPE_GYROSCOPE` | rad/s, dB re 1 rad/s | Rotational / rocking vibration |
+| Barometer | `TYPE_PRESSURE` | Pa fluctuation, dB re 1 Pa | True airborne infrasound (pressure waves) |
+| Fusion | mic + accel X/Y/Z/mag + gyro X/Y/Z/mag + baro | per-channel native units, overlay in dB re each channel's noise floor | Relate a line seen by several sensors, harmonics, and likely sources |
+
+### How to use a sensor mode
+
+1. Open **Preferences → Input source** and choose Accelerometer, Gyroscope, or Barometer.
+2. For accelerometer or gyroscope, pick axis **X / Y / Z / vector magnitude**. Accelerometer can use linear acceleration (gravity removed) or raw accelerometer plus a 0.25 Hz high-pass.
+3. The app requests the fastest rate the device allows. On Android 12+ that needs the normal permission `HIGH_SAMPLING_RATE_SENSORS` (declared in the manifest) to go above 200 Hz.
+4. The achieved sample rate is measured from sensor timestamps, shown on **SAMPLE/S**, and used for the FFT. Irregular timestamps are linearly resampled onto a uniform grid first.
+5. The frequency axis defaults to log scale and a view up to `min(100 Hz, Nyquist)`. Nyquist is half the measured rate and is drawn on the plot. Barometer rates are often only tens of Hz, so its usable infrasound bandwidth is correspondingly small.
+6. FFT length is lengthened automatically so sub-1 Hz to 10 Hz bins can be resolved when the sample rate allows. You can still change FFT LEN, overlap, averaging, 1D/2D, and log/linear axis.
+7. **Rec** in a sensor mode writes CSV of raw timestamped samples under the app documents directory (path is shown in a toast). Microphone mode still writes WAV.
+
+### Sensor toggles
+
+Menu → **Sensors** opens the Fusion channel picker. Each supported input has a toggle, availability, max rate, and achieved rate after capture. Axis channels are grouped and expandable. **All on**, **All off**, and **Recommended** (mic + accel Z + gyro Z + baro + mag Z) set the toggles. Existing fusion preference keys are migrated in place. Raspberry Shake is shown disabled as coming soon.
+
+### Extra sensors and confidence
+
+Fusion can also enable magnetometer (µT, detrended), uncalibrated accelerometer/gyroscope, temperature (ambient, or battery temperature labelled as a proxy), light (lux; the UI says if the sensor is too slow for 100/120 Hz flicker), stereo mic channels and L-R difference, optional camera vibration (CAMERA permission only when enabled, off by default), and USB audio input when a USB device is attached. Raspberry Shake UDP ingest is stubbed with a TODO. Multi-phone sync is on hold.
+
+Menu → Sensors status lists every sensor from `getSensorList` with vendor, max rate, resolution and range, plus live fusion rates, jitter and Nyquist when fusion has run.
+
+Frequency zones are shaded from measured rates. Harmonic families show a high/medium/low confidence badge and an estimated frequency uncertainty. Magnetometer and light can tag mains and flicker; those tags remain heuristics.
+
+### Fusion mode
+
+1. Preferences → Input source → **Fusion (multi-sensor)**. Enable the channels to record. Defaults: mic, accel Z, gyro Z, barometer.
+2. All active channels are time-aligned on `elapsedRealtimeNanos` (sensor event timestamps; mic uses `AudioRecord.getTimestamp` mapped onto that clock) and resampled onto a shared low-rate grid. The mic is anti-alias filtered and decimated to that grid.
+3. Overlay draws each channel in its own colour, normalised to that channel's noise floor so different units can be compared. The legend shows units.
+4. Pick pair A/B for magnitude-squared coherence, cross-spectral phase, cross-correlation lag, and a differential channel (least-squares scale, or LMS cancel).
+5. The fused trace is a per-bin score from the geometric mean of channel SNRs, weighted by coherence. Harmonic families lists fundamentals, harmonics, which sensors see them, and TBD artefact heuristics (mains 50/60 Hz, possible fan/motor). Those flags are not certainty.
+6. Rec writes `fusion_raw_*.csv` and `fusion_families_*.csv` in the app documents directory.
+
+Install `infraharmonic-detector-debug.apk` by sideloading. This fork is not published to any app store.
+
+Original project copyright and Apache 2.0 license are unchanged. Sensor-mode additions are modifications on top of that work.
 
   This software shows the frequency components' magnitude distribution (called spectrum) of the sound heard by your cell phone. Can be used to help tuning musical instrument or tone in singing, (tentative) measure environmental noise and sound revent education or experiments.
 
@@ -57,8 +106,9 @@ Or via this link (with fees)
 
 ## Permissions
 
-* Microphone, of course.
-* External storage (e.g MicroSD card), if you want to record the sound.
+* Microphone, of course, in microphone mode.
+* `HIGH_SAMPLING_RATE_SENSORS` so accelerometer and gyroscope can be read faster than 200 Hz on Android 12+.
+* External storage (e.g MicroSD card), if you want to record microphone WAV files. Sensor CSV logs are written to the app-specific documents directory.
 
 ## Privacy
 

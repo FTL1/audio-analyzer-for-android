@@ -48,6 +48,23 @@
         android:titleCondensed="@string/menu_set_view_condensed"/>
 
     <item
+        android:id="@+id/menu_sensors"
+        android:enabled="true"
+        android:icon="@android:drawable/ic_menu_manage"
+        android:menuCategory="container"
+        android:title="Sensors"
+        android:titleCondensed="sensors"
+        app:showAsAction="ifRoom"/>
+
+    <item
+        android:id="@+id/menu_harmonics"
+        android:enabled="true"
+        android:icon="@android:drawable/ic_menu_manage"
+        android:menuCategory="container"
+        android:title="Harmonic families"
+        android:titleCondensed="harmonics"/>
+
+    <item
         android:id="@+id/menu_calibration"
         android:enabled="true"
         android:icon="@android:drawable/ic_menu_manage"

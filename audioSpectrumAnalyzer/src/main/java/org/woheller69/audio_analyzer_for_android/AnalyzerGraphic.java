@@ -47,7 +47,7 @@ public class AnalyzerGraphic extends View {
     private double xZoom, yZoom;     // horizontal and vertical scaling
     private double xShift, yShift;   // horizontal and vertical translation, in unit 1 unit
     static final double minDB = -144f;    // hard lower bound for dB
-    static final double maxDB = 12f;      // hard upper bound for dB
+    static final double maxDB = 36f;      // hard upper bound for dB (headroom for sensor units)
 
     private int canvasWidth, canvasHeight;   // size of my canvas
     private int[] myLocation = {0, 0}; // window location on screen
@@ -368,12 +368,96 @@ public class AnalyzerGraphic extends View {
         fpsCounter.inc();
         isBusy = true;
         if (showMode == PlotMode.SPECTRUM) {
-            spectrumPlot.addCalibCurve(analyzerParamCache.micGainDB, null, analyzerParamCache.calibName);
+            if (analyzerParamCache != null && (analyzerParamCache.isSensorInput() || analyzerParamCache.isFusionInput())) {
+                spectrumPlot.addCalibCurve(null, null, overlayLabel());
+            } else if (analyzerParamCache != null) {
+                spectrumPlot.addCalibCurve(analyzerParamCache.micGainDB, null, analyzerParamCache.calibName);
+            }
             spectrumPlot.drawSpectrumPlot(c, savedDBSpectrum);
+            if (analyzerParamCache != null && analyzerParamCache.isFusionInput()) {
+                drawZoneBands(c);
+                if ("overlay".equals(analyzerParamCache.fusionView)) {
+                    drawFusionOverlay(c);
+                }
+            }
         } else {
             spectrogramPlot.drawSpectrogramPlot(c);
+            if (analyzerParamCache != null && (analyzerParamCache.isSensorInput() || analyzerParamCache.isFusionInput())) {
+                spectrumPlot.addCalibCurve(null, null, null);
+                android.graphics.Paint p = new android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG);
+                p.setColor(0x99FFFF00);
+                p.setTextSize(12f * getResources().getDisplayMetrics().density);
+                c.drawText(overlayLabel(), 12f * getResources().getDisplayMetrics().density,
+                        18f * getResources().getDisplayMetrics().density, p);
+            }
         }
         isBusy = false;
+    }
+
+    private String overlayLabel() {
+        if (analyzerParamCache == null) {
+            return "";
+        }
+        String nyquist = analyzerParamCache.nyquistHz > 0
+                ? String.format(java.util.Locale.US, "  Nyquist %.1f Hz", analyzerParamCache.nyquistHz)
+                : "";
+        String micNote = analyzerParamCache.isFusionInput() ? "  mic<20Hz weak" : "";
+        return "UNCALIBRATED  " + analyzerParamCache.dbRefLabel + nyquist + micNote;
+    }
+
+    private static final int[] FUSION_COLORS = {
+            0xFF3AB3E2, 0xFFFF7043, 0xFF66BB6A, 0xFFFFEE58, 0xFFAB47BC,
+            0xFF26C6DA, 0xFFEF5350, 0xFF9CCC65, 0xFFFFCA28, 0xFF8D6E63
+    };
+
+    private void drawZoneBands(Canvas c) {
+        if (!(getContext() instanceof AnalyzerActivity)) return;
+        ConfidenceMath.Zone[] zones = ((AnalyzerActivity) getContext()).fusionZones;
+        if (zones == null) return;
+        android.graphics.Paint p = new android.graphics.Paint();
+        int[] colors = {0x2233AAFF, 0x2233FF88, 0x22FFCC33, 0x22FF6688};
+        for (int i = 0; i < zones.length; i++) {
+            p.setColor(colors[i % colors.length]);
+            float x0 = (float) spectrumPlot.axisX.pixelFromV(zones[i].f0);
+            float x1 = (float) spectrumPlot.axisX.pixelFromV(zones[i].f1);
+            c.drawRect(Math.min(x0, x1), 0, Math.max(x0, x1), canvasHeight, p);
+        }
+    }
+
+    private void drawFusionOverlay(Canvas c) {
+        if (!(getContext() instanceof AnalyzerActivity)) return;
+        AnalyzerActivity act = (AnalyzerActivity) getContext();
+        double[][] overlay = act.fusionOverlay;
+        String[] labels = act.fusionOverlayLabels;
+        if (overlay == null || overlay.length == 0) return;
+        float dens = getResources().getDisplayMetrics().density;
+        android.graphics.Paint p = new android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG);
+        p.setStrokeWidth(1.5f * dens);
+        p.setStyle(android.graphics.Paint.Style.STROKE);
+        android.graphics.Paint t = new android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG);
+        t.setTextSize(11f * dens);
+        int nfftBins = overlay[0].length;
+        double df = analyzerParamCache.sampleRate / (double) ((nfftBins - 1) * 2);
+        for (int ch = 0; ch < overlay.length; ch++) {
+            p.setColor(FUSION_COLORS[ch % FUSION_COLORS.length]);
+            t.setColor(FUSION_COLORS[ch % FUSION_COLORS.length]);
+            double[] db = overlay[ch];
+            float prevX = 0, prevY = 0;
+            for (int k = 1; k < db.length; k++) {
+                float x = (float) spectrumPlot.axisX.pixelFromV(k * df);
+                float y = (float) spectrumPlot.axisY.pixelFromV(db[k]);
+                if (k > 1) c.drawLine(prevX, prevY, x, y, p);
+                prevX = x;
+                prevY = y;
+            }
+            if (labels != null && ch < labels.length) {
+                c.drawText(labels[ch], 8f * dens, (28f + 14f * ch) * dens, t);
+            }
+        }
+        if (act.fusionSummary != null) {
+            t.setColor(0xCCFFFFFF);
+            c.drawText(act.fusionSummary.replace('\n', ' '), 8f * dens, canvasHeight - 8f * dens, t);
+        }
     }
 
     // All FFT data will enter this view through this interface

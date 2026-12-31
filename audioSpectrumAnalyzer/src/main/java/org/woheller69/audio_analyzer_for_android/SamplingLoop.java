@@ -54,6 +54,7 @@ class SamplingLoop extends Thread {
     private double[] spectrumDBcopy;   // XXX, transfers data from SamplingLoop to AnalyzerGraphic
 
     private final AnalyzerActivity activity;
+    private volatile SensorSampler sensorSampler;
 
     volatile double wavSecRemain;
     volatile double wavSec = 0;
@@ -152,6 +153,15 @@ class SamplingLoop extends Thread {
             Log.i(TAG, "wait more.." + (500 - (tEnd - tStart)) + " ms");
             // Wait until previous instance of AudioRecord fully released.
             SleepWithoutInterrupt(500 - (tEnd - tStart));
+        }
+
+        if (analyzerParam.isFusionInput()) {
+            runFusion();
+            return;
+        }
+        if (analyzerParam.isSensorInput()) {
+            runSensor();
+            return;
         }
 
         int minBytes = AudioRecord.getMinBufferSize(analyzerParam.sampleRate, AudioFormat.CHANNEL_IN_MONO,
@@ -321,6 +331,336 @@ class SamplingLoop extends Thread {
         }
     }
 
+    private void runSensor() {
+        final SensorSampler.Kind kind = analyzerParam.sensorKind();
+        final String channel = AnalyzerParameters.INPUT_BAROMETER.equals(analyzerParam.inputSource)
+                ? "pressure" : analyzerParam.sensorAxis;
+
+        final SensorCsvWriter csvWriter = new SensorCsvWriter(activity);
+        final boolean bSaveCsvLoop = activity.bSaveWav;
+
+        sensorSampler = new SensorSampler(activity, kind, analyzerParam.sensorAxis,
+                analyzerParam.accelGravityMode, new SensorSampler.RawSampleListener() {
+            @Override
+            public void onRawSample(long timestampNs, float v0, float v1, float v2, double selected) {
+                if (bSaveCsvLoop) {
+                    csvWriter.push(timestampNs, v0, v1, v2, selected, channel);
+                }
+            }
+        });
+
+        if (!sensorSampler.start()) {
+            activity.analyzerViews.notifyToast(sensorSampler.getFailReason());
+            return;
+        }
+        if (bSaveCsvLoop) {
+            csvWriter.start(analyzerParam.inputSource, channel, sensorSampler.getSensorName(),
+                    sensorSampler.getUnitLabel(), sensorSampler.guessRateHz());
+            wavSecRemain = 0;
+            wavSec = 0;
+        }
+
+        long timeout = kind == SensorSampler.Kind.BAROMETER ? 4000 : 2000;
+        if (!sensorSampler.waitForRateLock(timeout)) {
+            activity.analyzerViews.notifyToast("Timed out waiting for " + analyzerParam.inputSource + " samples.");
+            sensorSampler.stop();
+            sensorSampler = null;
+            if (bSaveCsvLoop) {
+                csvWriter.stop();
+            }
+            return;
+        }
+
+        double measured = sensorSampler.getMeasuredRateHz();
+        analyzerParam.measuredRateHz = measured;
+        analyzerParam.nyquistHz = measured / 2.0;
+        analyzerParam.sampleRate = Math.max(1, (int) Math.round(measured));
+        analyzerParam.sensorUnit = sensorSampler.getUnitLabel();
+        analyzerParam.dbRefLabel = sensorSampler.getDbReferenceLabel();
+        analyzerParam.sensorName = sensorSampler.getSensorName();
+        analyzerParam.rateLimitedTo200Hz = sensorSampler.isRateLimitedTo200Hz();
+        analyzerParam.isAWeighting = false;
+        analyzerParam.micGainDB = null;
+        analyzerParam.calibName = null;
+
+        double windowSec = analyzerParam.fftLen / Math.max(1.0, measured);
+        if (windowSec < 4.0 || windowSec > 24.0) {
+            analyzerParam.fftLen = AnalyzerParameters.recommendFftLen(measured);
+            analyzerParam.hopLen = (int) (analyzerParam.fftLen * (1 - analyzerParam.overlapPercent / 100) + 0.5);
+            if (analyzerParam.hopLen < 1) analyzerParam.hopLen = 1;
+        }
+
+        Log.i(TAG, "Sensor mode " + analyzerParam.inputSource
+                + " sensor=" + analyzerParam.sensorName
+                + " measuredRate=" + measured
+                + " Hz nyquist=" + analyzerParam.nyquistHz
+                + " minDelayUs=" + sensorSampler.getMinDelayUs()
+                + " limited200=" + analyzerParam.rateLimitedTo200Hz);
+
+        activity.onSensorRateReady(analyzerParam);
+
+        stft = new STFT(analyzerParam);
+        stft.setAWeighting(false);
+        if (spectrumDBcopy == null || spectrumDBcopy.length != analyzerParam.fftLen / 2 + 1) {
+            spectrumDBcopy = new double[analyzerParam.fftLen / 2 + 1];
+        }
+
+        if (bSaveCsvLoop) {
+            csvWriter.setSampleRateHz(measured);
+            Log.i(TAG, "CSV write to file " + csvWriter.getPath());
+        }
+
+        int readChunkSize = analyzerParam.hopLen;
+        readChunkSize = Math.min(readChunkSize, Math.max(8, analyzerParam.sampleRate / 5));
+        if (readChunkSize < 1) readChunkSize = 1;
+        double[] samples = new double[readChunkSize];
+
+        activity.analyzerViews.notifyToast(String.format(java.util.Locale.US,
+                "%s %.1f Hz, Nyquist %.1f Hz, uncalibrated %s",
+                analyzerParam.inputSource, measured, analyzerParam.nyquistHz, analyzerParam.sensorUnit));
+
+        while (isRunning) {
+            int n = sensorSampler.read(samples, readChunkSize);
+            if (n < 0) {
+                if (isRunning && sensorSampler.isFailed()) {
+                    activity.analyzerViews.notifyToast(sensorSampler.getFailReason());
+                }
+                break;
+            }
+            if (bSaveCsvLoop) {
+                wavSec = csvWriter.secondsWritten();
+                wavSecRemain = 0;
+                activity.analyzerViews.updateRec(wavSec);
+            }
+            if (isPaused1) {
+                continue;
+            }
+            if (n > 0) {
+                stft.feedData(samples, n);
+            }
+            if (stft.nElemSpectrumAmp() >= analyzerParam.nFFTAverage) {
+                final double[] spectrumDB = stft.getSpectrumAmpDB();
+                System.arraycopy(spectrumDB, 0, spectrumDBcopy, 0, spectrumDB.length);
+                activity.analyzerViews.update(spectrumDBcopy);
+                stft.calculatePeak();
+                activity.maxAmpFreq = stft.maxAmpFreq;
+                activity.maxAmpDB = stft.maxAmpDB;
+                activity.dtRMS = stft.getRMS();
+                activity.dtRMSFromFT = stft.getRMSFromFT();
+            }
+        }
+
+        Log.i(TAG, "Sensor loop stopping. measuredRate=" + sensorSampler.getMeasuredRateHz());
+        sensorSampler.stop();
+        sensorSampler = null;
+        if (bSaveCsvLoop) {
+            csvWriter.stop();
+            activity.analyzerViews.notifyCSVSaved(csvWriter.getPath());
+        }
+    }
+
+    private volatile MultiChannelCapture fusionCapture;
+
+    private void runFusion() {
+        final boolean[] enabled = analyzerParam.fusionChannels != null
+                ? analyzerParam.fusionChannels : AnalyzerParameters.defaultFusionChannels();
+        final FusionCsvWriter csv = new FusionCsvWriter(activity);
+        final boolean save = activity.bSaveWav;
+        if (analyzerParam.fusionShake) {
+            activity.analyzerViews.notifyToast(RaspberryShakeInput.TODO);
+        }
+        fusionCapture = new MultiChannelCapture(activity, enabled, analyzerParam.accelGravityMode,
+                new MultiChannelCapture.RawListener() {
+                    @Override
+                    public void onAlignedSample(long elapsedNs, double[] values) {
+                        if (save) csv.push(elapsedNs, values);
+                    }
+                }, analyzerParam.fusionTempCompensate, analyzerParam.fusionUsbMic, analyzerParam.fusionCamera);
+        if (save) csv.start();
+        if (!fusionCapture.start()) {
+            activity.analyzerViews.notifyToast(fusionCapture.getFailReason());
+            if (save) csv.stop();
+            fusionCapture = null;
+            return;
+        }
+
+        double fs = fusionCapture.getSharedRateHz();
+        analyzerParam.measuredRateHz = fs;
+        analyzerParam.nyquistHz = fs / 2.0;
+        analyzerParam.sampleRate = Math.max(1, (int) Math.round(fs));
+        analyzerParam.fftLen = 1024;
+        analyzerParam.hopLen = 256;
+        analyzerParam.dbRefLabel = "dB re channel noise floor";
+        analyzerParam.sensorUnit = "fused";
+        analyzerParam.isAWeighting = false;
+        analyzerParam.micGainDB = null;
+        activity.onSensorRateReady(analyzerParam);
+
+        int win = Math.max(analyzerParam.fftLen, 1024);
+        int hop = Math.max(64, win / 4);
+        double[][] ring = new double[MultiChannelCapture.N_CH][win];
+        double[][] chunk = new double[MultiChannelCapture.N_CH][hop];
+        int filled = 0;
+        spectrumDBcopy = new double[win / 2 + 1];
+
+        activity.analyzerViews.notifyToast(String.format(java.util.Locale.US,
+                "Fusion grid %.1f Hz, Nyquist %.1f Hz, UNCALIBRATED. Mic below ~20 Hz is weak.",
+                fs, fs / 2.0));
+
+        while (isRunning) {
+            int n = fusionCapture.readGrid(chunk, hop);
+            if (n < 0) break;
+            if (n == 0) continue;
+            if (isPaused1) continue;
+            for (int c = 0; c < MultiChannelCapture.N_CH; c++) {
+                System.arraycopy(ring[c], n, ring[c], 0, win - n);
+                System.arraycopy(chunk[c], 0, ring[c], win - n, n);
+            }
+            filled += n;
+            if (filled < win) continue;
+
+            int nActive = 0;
+            for (boolean e : enabled) if (e) nActive++;
+            if (nActive == 0) continue;
+            double[][] channelDb = new double[nActive][];
+            double[][] channelWave = new double[nActive][];
+            String[] labels = new String[nActive];
+            int[] activeIdx = new int[nActive];
+            int ai = 0;
+            int nfft = FusionMath.nextPow2(Math.min(win, 1024));
+            FusionMath.Spectrum first = null;
+            for (int c = 0; c < MultiChannelCapture.N_CH; c++) {
+                if (!enabled[c]) continue;
+                FusionMath.Spectrum sp = FusionMath.welchPower(ring[c], fs, nfft);
+                if (first == null) first = sp;
+                channelDb[ai] = sp.db;
+                channelWave[ai] = ring[c];
+                labels[ai] = MultiChannelCapture.NAMES[c] + " (" + MultiChannelCapture.UNITS[c] + ")";
+                activeIdx[ai] = c;
+                ai++;
+            }
+            int pairA = analyzerParam.fusionChannelIndex(analyzerParam.fusionPairA);
+            int pairB = analyzerParam.fusionChannelIndex(analyzerParam.fusionPairB);
+            FusionMath.PairResult pair = FusionMath.pair(ring[pairA], ring[pairB], fs, nfft,
+                    "lms".equals(analyzerParam.fusionCancelMode));
+            double[][] coh = new double[nActive][];
+            for (int i = 0; i < nActive; i++) {
+                FusionMath.PairResult pc = FusionMath.pair(ring[activeIdx[0]], ring[activeIdx[i]], fs, nfft, false);
+                coh[i] = pc.coherence;
+            }
+            double[] fused = FusionMath.fusedScoreDb(channelDb, coh);
+            java.util.List<FusionMath.Peak> peaks = FusionMath.pickPeaks(fused, first.freqHz, channelDb, coh, 0.5, 6.0);
+            java.util.List<FusionMath.HarmonicFamily> families = FusionMath.groupHarmonics(peaks, nActive, 0.04);
+            ConfidenceMath.Rates rates = new ConfidenceMath.Rates();
+            rates.gridHz = fs;
+            rates.fftLen = nfft;
+            double[] chRate = fusionCapture.getChannelRateHz();
+            double[] chJit = fusionCapture.getChannelJitterSec();
+            if (chRate[MultiChannelCapture.CH_BARO] > 0) rates.baroHz = chRate[MultiChannelCapture.CH_BARO];
+            if (chRate[MultiChannelCapture.CH_AZ] > 0) rates.accelHz = chRate[MultiChannelCapture.CH_AZ];
+            if (chRate[MultiChannelCapture.CH_GZ] > 0) rates.gyroHz = chRate[MultiChannelCapture.CH_GZ];
+            if (chRate[MultiChannelCapture.CH_MZ] > 0) rates.magHz = chRate[MultiChannelCapture.CH_MZ];
+            rates.micHz = 16000;
+            double jit = 0;
+            int jn = 0;
+            for (int c = 0; c < chJit.length; c++) {
+                if (enabled[c] && chJit[c] > 0) { jit += chJit[c]; jn++; }
+            }
+            rates.jitterSec = jn > 0 ? jit / jn : 0.001;
+            boolean magOn = enabled[MultiChannelCapture.CH_MZ] || enabled[MultiChannelCapture.CH_MMAG];
+            boolean lightOn = enabled[MultiChannelCapture.CH_LIGHT];
+            for (FusionMath.HarmonicFamily fam : families) {
+                int seeing = 0;
+                for (boolean s : fam.seenBy) if (s) seeing++;
+                boolean magSees = magOn && (nearPeak(channelDb, labels, "mag", fam.fundamentalHz, first.freqHz)
+                        || nearPeak(channelDb, labels, "mag", 50, first.freqHz)
+                        || nearPeak(channelDb, labels, "mag", 60, first.freqHz));
+                boolean lightSees = lightOn && (nearPeak(channelDb, labels, "light", 100, first.freqHz)
+                        || nearPeak(channelDb, labels, "light", 120, first.freqHz));
+                ConfidenceMath.Score sc = ConfidenceMath.score(seeing, fam.meanCoherence, fam.relativeAmpDb.length > 0 ? fam.relativeAmpDb[0] : 0,
+                        fam.fundamentalHz, rates, magSees, lightSees);
+                fam.confidence = sc.confidence;
+                fam.badge = sc.badge;
+                fam.uncertaintyHz = sc.uncertaintyHz;
+                fam.zone = sc.zone;
+                if (sc.artefact != null && sc.artefact.length() > 0) fam.artefactFlag = sc.artefact;
+            }
+            StringBuilder live = new StringBuilder();
+            live.append(fusionCapture.getMicInfo()).append('\n');
+            live.append(fusionCapture.getLightNote()).append('\n');
+            live.append(fusionCapture.getTempNote()).append('\n');
+            for (int c = 0; c < MultiChannelCapture.N_CH; c++) {
+                if (!enabled[c]) continue;
+                live.append(String.format(java.util.Locale.US, "%s  %.1f Hz  jitter %.4f s  Nyquist %.1f Hz\n",
+                        MultiChannelCapture.NAMES[c], chRate[c], chJit[c], chRate[c] / 2.0));
+            }
+            analyzerParam.liveSensorStatus = live.toString();
+            SensorChannelPrefs.saveAchieved(activity, chRate);
+            activity.fusionZones = ConfidenceMath.zones(rates);
+
+            double[][] overlay = new double[nActive][];
+            for (int i = 0; i < nActive; i++) {
+                overlay[i] = FusionMath.dbAboveNoiseFloor(channelDb[i]);
+            }
+            double[] display = fused;
+            if ("coherence".equals(analyzerParam.fusionView)) {
+                display = new double[pair.coherence.length];
+                for (int k = 0; k < display.length; k++) {
+                    display[k] = 20.0 * Math.log10(Math.max(pair.coherence[k], 1e-6));
+                }
+            } else if ("differential".equals(analyzerParam.fusionView)) {
+                double[] residual = "lms".equals(analyzerParam.fusionCancelMode) ? pair.lmsResidual : pair.differential;
+                display = FusionMath.dbAboveNoiseFloor(FusionMath.welchPower(residual, fs, nfft).db);
+            } else if ("overlay".equals(analyzerParam.fusionView) && overlay.length > 0) {
+                display = fused;
+            }
+
+            if (spectrumDBcopy.length != display.length) {
+                spectrumDBcopy = new double[display.length];
+            }
+            System.arraycopy(display, 0, spectrumDBcopy, 0, display.length);
+            activity.setFusionOverlay(overlay, labels, fused, pair, families, fs);
+            activity.analyzerViews.update(spectrumDBcopy);
+
+            int peakBin = 1;
+            for (int k = 2; k < fused.length; k++) {
+                if (fused[k] > fused[peakBin]) peakBin = k;
+            }
+            activity.maxAmpFreq = first.freqHz[peakBin];
+            activity.maxAmpDB = fused[peakBin];
+            activity.dtRMSFromFT = Math.pow(10.0, fused[peakBin] / 20.0);
+            if (save) {
+                csv.writeFamilies(families);
+                wavSec = csv.secondsWritten(fs);
+                activity.analyzerViews.updateRec(wavSec);
+            }
+        }
+
+        fusionCapture.stop();
+        fusionCapture = null;
+        if (save) {
+            csv.stop();
+            activity.analyzerViews.notifyCSVSaved(csv.getDir());
+        }
+    }
+
+    private static boolean nearPeak(double[][] channelDb, String[] labels, String needle, double freq, double[] freqHz) {
+        if (channelDb == null || labels == null || freqHz == null) return false;
+        int bin = 0;
+        double best = Double.MAX_VALUE;
+        for (int i = 0; i < freqHz.length; i++) {
+            double d = Math.abs(freqHz[i] - freq);
+            if (d < best) { best = d; bin = i; }
+        }
+        for (int c = 0; c < labels.length && c < channelDb.length; c++) {
+            if (labels[c] != null && labels[c].contains(needle)) {
+                double[] rel = FusionMath.dbAboveNoiseFloor(channelDb[c]);
+                if (bin < rel.length && rel[bin] >= 6.0) return true;
+            }
+        }
+        return false;
+    }
+
     void setAWeighting(boolean isAWeighting) {
         if (stft != null) {
             stft.setAWeighting(isAWeighting);
@@ -337,6 +677,12 @@ class SamplingLoop extends Thread {
 
     void finish() {
         isRunning = false;
+        if (sensorSampler != null) {
+            sensorSampler.stop();
+        }
+        if (fusionCapture != null) {
+            fusionCapture.stop();
+        }
         interrupt();
     }
 }

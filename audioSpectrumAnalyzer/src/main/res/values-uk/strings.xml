@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="app_name">Аналізатор звукового спектру</string>
+    <string name="app_name">Infraharmonic Detector</string>
     <string name="preferences">Налаштування</string>
     <string name="textview_RMS_text">RMS:дБ \n-XXX.X</string>
     <string name="textview_cur_text">Зараз :XXXXX.XГц(AX#+XX) -XXX.XдБ</string>

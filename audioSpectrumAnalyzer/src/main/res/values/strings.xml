@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="app_name">Audio Spectrum Analyzer</string>
+    <string name="app_name">Infraharmonic Detector</string>
     <string name="preferences">Preferences</string>
 
     <!-- Main UI -->
@@ -79,8 +79,16 @@
     <string name="preference_generalSettings">General Settings</string>
     <string name="preference_keepScreenOn_1">Prevent display from turning off</string>
     <string name="preference_keepScreenOn_2">Keep screen on</string>
-    <string name="preference_audioSource_1">Audio source for spectrum</string>
-    <string name="preference_audioSource_2">Audio source</string>
+    <string name="preference_inputSource_1">Microphone keeps the original audio analyser. Accelerometer and gyroscope measure structure-borne vibration. Barometer measures airborne pressure waves / infrasound. Sensor readings are uncalibrated.</string>
+    <string name="preference_inputSource_2">Input source</string>
+    <string name="preference_audioSource_1">Audio source for spectrum (microphone mode)</string>
+    <string name="preference_audioSource_2">Microphone source</string>
+    <string name="preference_sensorAxis_1">Axis used for accelerometer or gyroscope. Ignored for microphone and barometer.</string>
+    <string name="preference_sensorAxis_2">Sensor axis</string>
+    <string name="preference_accelGravity_1">How gravity is removed in accelerometer mode. Gyroscope always high-passes bias. Barometer always high-passes weather drift.</string>
+    <string name="preference_accelGravity_2">Accelerometer gravity removal</string>
+    <string name="sensor_rate_fixed">Sensor sample rate is measured from the device and cannot be chosen.</string>
+    <string name="csv_saved">CSV saved to </string>
     <string name="preference_windowFunction_1">Window function for (local) short-time Fourier transform (STFT)</string>
     <string name="preference_windowFunction_2">Window Function</string>
     <string name="preference_windowOverlap_1">Higher percentage for finer time resolution, lower to save CPU</string>
