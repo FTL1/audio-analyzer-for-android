@@ -12,27 +12,13 @@ def speed_of_sound(temp_c: float = 20.0) -> float:
 
 
 def welch_power(x: np.ndarray, fs: float, nperseg: int = 1024) -> Tuple[np.ndarray, np.ndarray]:
+    from scipy.signal import welch
     x = np.asarray(x, dtype=float)
     if x.size < 32:
         return np.array([0.0]), np.array([0.0])
     nperseg = min(nperseg, x.size)
-    step = max(1, nperseg // 2)
-    window = np.hanning(nperseg)
-    acc = None
-    count = 0
-    for start in range(0, x.size - nperseg + 1, step):
-        seg = x[start:start + nperseg] * window
-        spec = np.fft.rfft(seg)
-        p = (spec.real ** 2 + spec.imag ** 2)
-        acc = p if acc is None else acc + p
-        count += 1
-    if count == 0:
-        spec = np.fft.rfft(x * np.hanning(x.size))
-        acc = spec.real ** 2 + spec.imag ** 2
-        count = 1
-        nperseg = x.size
-    freqs = np.fft.rfftfreq(nperseg, 1.0 / fs)
-    return freqs, acc / count
+    freqs, power = welch(x, fs=fs, nperseg=nperseg)
+    return freqs, power
 
 
 def coherence(a: np.ndarray, b: np.ndarray, fs: float, freq: float) -> float:

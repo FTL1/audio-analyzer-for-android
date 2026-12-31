@@ -28,7 +28,7 @@
       const data = await (await fetch('/api/sessions/' + id + '?family_hz=30')).json();
       document.getElementById('title').textContent = 'Session ' + id;
       document.getElementById('detail').textContent = JSON.stringify({
-        source: data.source, coherence: data.coherence, families: data.families,
+        source: data.source, accuracy: data.accuracy, coherence: data.coherence, families: data.families,
         contributors: data.contributors, rtk: data.rtk, phones: data.phones
       }, null, 2);
       draw(data);

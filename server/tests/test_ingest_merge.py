@@ -93,6 +93,11 @@ def test_ingest_merge_localization():
     assert err < 3.0
     assert merged["rtk"]["status"] == "stub"
     assert len(merged["phones"]) == 4
+    acc = merged["accuracy"]
+    print("server expected accuracy", acc["location"]["expected_m"], "bearing", acc["bearing"], "tone", acc["tone"], "detection", acc["detection"])
+    assert acc["location"]["expected_m"] > 0
+    assert acc["tone"]["sigma_hz"] < acc["tone"]["sigma_hz_one"]
+    assert acc["detection"]["pd"] > 0
 
 
 def test_gcc_and_two_phone_low_confidence():

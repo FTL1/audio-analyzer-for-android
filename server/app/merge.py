@@ -7,6 +7,7 @@ from typing import Dict, List
 
 import numpy as np
 
+from .accuracy import report as accuracy_report
 from .processing import coherence, gcc_phat, multilaterate, rtk_hook, speed_of_sound, track_families, welch_power
 from .store import session_bundles
 
@@ -39,6 +40,14 @@ def merge_session(session_id: str, family_hz: float = 30.0) -> Dict:
         if key is None:
             continue
         samples = np.array([float(r[key]) for r in ch], dtype=float)
+        try:
+            from obspy import Trace
+            tr = Trace(data=samples)
+            tr.stats.sampling_rate = float(b["manifest"].get("sampleRateHz") or 100)
+            tr.stats.station = b["device_id"][:5]
+            samples = np.asarray(tr.data, dtype=float)
+        except Exception:
+            pass
         gps = np.array([int(float(r["gps_ns"])) for r in ch], dtype=np.int64)
         series.append({"device_id": b["device_id"], "channel": key, "gps": gps, "x": samples})
         fs = float(b["manifest"].get("sampleRateHz") or 100)
@@ -83,4 +92,16 @@ def merge_session(session_id: str, family_hz: float = 30.0) -> Dict:
         freqs = np.array(spectra[0]["freq"])
         power = np.array(spectra[0]["power"])
         result["families"] = track_families(freqs, power, [])
+    devices = []
+    for i, p in enumerate(xy):
+        devices.append({
+            "x": p[0], "y": p[1],
+            "timing_sigma_s": 0.001,
+            "position_sigma_m": phones[i].get("accuracy_m") or 5,
+            "snr": 20,
+            "coherence": 0.8,
+        })
+    src = result["source"] or {}
+    source_xy = (src.get("x", 0.0), src.get("y", 0.0))
+    result["accuracy"] = accuracy_report(devices, source_xy, speed_of_sound(20), family_hz)
     return result

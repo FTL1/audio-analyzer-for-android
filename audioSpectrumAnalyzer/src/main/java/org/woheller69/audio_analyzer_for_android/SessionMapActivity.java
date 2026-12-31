@@ -67,6 +67,9 @@ public class SessionMapActivity extends AppCompatActivity implements SessionTran
     private static final int REQ = 61;
     private TextView status;
     private TextView legend;
+    private TextView accuracyPanel;
+    private AccuracyMath.Suggestion lastSuggestion;
+    private AccuracyMath.Estimate lastAccuracy;
     private EditText freqBox, joinBox, speedBox, familyBox;
     private ImageView qr;
     private MapView map;
@@ -109,6 +112,8 @@ public class SessionMapActivity extends AppCompatActivity implements SessionTran
         legend = label("Legend: phones, lambda/4 and lambda/2 circles, spacing colours, source region.");
         root.addView(status);
         root.addView(legend);
+        accuracyPanel = label("Accuracy panel: join phones to estimate location, bearing, tone, and detection.");
+        root.addView(accuracyPanel);
 
         LinearLayout row = new LinearLayout(this);
         row.addView(btn("Lead", v -> startLeader()));
@@ -506,8 +511,78 @@ public class SessionMapActivity extends AppCompatActivity implements SessionTran
             agree = String.format(Locale.US, " Chirp distance %.2f m vs GNSS %.2f m.", chirpDistanceM, gnssD);
         }
         legend.setText(lastMesh.legend + agree + " Family " + String.format(Locale.US, "%.1f Hz.", f));
+        refreshAccuracy();
         if (leader) writeFamiliesCsv(f);
         redraw();
+    }
+
+    private AccuracyMath.Device[] accuracyDevices() {
+        List<Peer> list = new ArrayList<>(peers.values());
+        if (list.isEmpty()) return new AccuracyMath.Device[0];
+        double lat0 = list.get(0).lat, lon0 = list.get(0).lon;
+        AccuracyMath.Device[] d = new AccuracyMath.Device[list.size()];
+        double f = familyHz();
+        for (int i = 0; i < list.size(); i++) {
+            double[] m = SyncMath.latLonToLocalM(list.get(i).lat, list.get(i).lon, lat0, lon0);
+            d[i] = new AccuracyMath.Device();
+            d[i].x = m[0];
+            d[i].y = m[1];
+            d[i].timingSigmaSec = Math.max(1e-6, list.get(i).timeUncNs * 1e-9);
+            d[i].positionSigmaM = list.get(i).accuracyM > 0 ? list.get(i).accuracyM : 5;
+            double snr = 1;
+            int sensors = 0;
+            for (Map.Entry<String, double[]> e : list.get(i).channels.entrySet()) {
+                snr = Math.max(snr, MeshMath.bandSnr(e.getValue(), list.get(i).sampleRateHz, f));
+                sensors++;
+            }
+            d[i].snr = snr;
+            d[i].coherence = sensors > 0 ? 0.8 : 0.4;
+        }
+        return d;
+    }
+
+    private void refreshAccuracy() {
+        AccuracyMath.Device[] d = accuracyDevices();
+        if (d.length < 3) {
+            accuracyPanel.setText("Accuracy needs at least 3 phones. Current N=" + d.length);
+            lastAccuracy = null;
+            lastSuggestion = null;
+            return;
+        }
+        double sx = 0, sy = 0;
+        if (lastMesh != null && lastMesh.fix != null && lastMesh.fix.xy != null) {
+            sx = lastMesh.fix.xy.x; sy = lastMesh.fix.xy.y;
+        } else {
+            for (AccuracyMath.Device one : d) { sx += one.x; sy += one.y; }
+            sx /= d.length; sy /= d.length;
+        }
+        double f = familyHz();
+        lastAccuracy = AccuracyMath.estimate(d, sx, sy, speed(), f);
+        lastSuggestion = AccuracyMath.suggest(d, sx, sy, speed(), f);
+        AccuracyMath.Bearing br = AccuracyMath.bearing(d, sx, sy, lastAccuracy);
+        int sensors = 1;
+        AccuracyMath.Tone tone = AccuracyMath.tone(f, 100, 512, d[0].snr, d.length, sensors);
+        AccuracyMath.Tone toneNext = AccuracyMath.tone(f, 100, 512, d[0].snr, d.length + 1, sensors);
+        AccuracyMath.Detection det = AccuracyMath.detection(AccuracyMath.bandName(f), f, d[0].snr, d.length);
+        AccuracyMath.Detection detNext = AccuracyMath.detection(AccuracyMath.bandName(f), f, d[0].snr, d.length + 1);
+        double unit = feet ? SyncMath.metresToFeet(1) : 1;
+        String u = feet ? "ft" : "m";
+        StringBuilder sb = new StringBuilder();
+        sb.append(String.format(Locale.US,
+                "N=%d expected location %.2f %s; 1-sigma ellipse %.2f x %.2f %s; 95%% %.2f x %.2f %s\n",
+                d.length, lastAccuracy.expectedM * unit, u,
+                lastAccuracy.semiMajor1M * unit, lastAccuracy.semiMinor1M * unit, u,
+                lastAccuracy.semiMajor95M * unit, lastAccuracy.semiMinor95M * unit, u));
+        sb.append(String.format(Locale.US, "Bearing %.1f deg, 1-sigma %.2f deg, 95%% %.2f deg%s\n",
+                br.bearingDeg, br.sigma1Deg, br.sigma95Deg, br.farFieldOnly ? " (far-field: bearing only)" : ""));
+        sb.append(String.format(Locale.US, "Tone sigma %.4f Hz now, %.4f Hz at N+1. Band %s Pd %.3f now, %.3f at N+1 (Pfa %.2f)\n",
+                tone.sigmaHz, toneNext.sigmaHz, det.band, det.pd, detNext.pd, det.pfa));
+        if (lastSuggestion != null && lastSuggestion.withNext != null) {
+            sb.append(String.format(Locale.US, "N+1 expected %.2f %s at suggested spot %.1f, %.1f m. N+2 %.2f %s.",
+                    lastSuggestion.withNext.expectedM * unit, u, lastSuggestion.x, lastSuggestion.y,
+                    lastSuggestion.withNext2 == null ? Double.NaN : lastSuggestion.withNext2.expectedM * unit, u));
+        }
+        accuracyPanel.setText(sb.toString());
     }
 
     private void writeFamiliesCsv(double f) {
@@ -515,11 +590,19 @@ public class SessionMapActivity extends AppCompatActivity implements SessionTran
             File dir = getExternalFilesDir(Environment.DIRECTORY_DOCUMENTS);
             File out = new File(dir, "mesh_families_" + sessionId + ".csv");
             FileWriter w = new FileWriter(out);
-            w.write("family_hz,badge,devices,sensors,uncertainty_m,contributors\n");
+            w.write("family_hz,badge,devices,sensors,uncertainty_m,contributors,expected_accuracy_m,bearing_sigma_deg,tone_sigma_hz,detection_pd,band\n");
             if (lastMesh != null) {
-                w.write(String.format(Locale.US, "%.3f,%s,%d,%d,%.2f,%s\n",
+                double acc = lastAccuracy == null ? Double.NaN : lastAccuracy.expectedM;
+                AccuracyMath.Device[] d = accuracyDevices();
+                double sx = lastMesh.fix != null && lastMesh.fix.xy != null ? lastMesh.fix.xy.x : 0;
+                double sy = lastMesh.fix != null && lastMesh.fix.xy != null ? lastMesh.fix.xy.y : 0;
+                AccuracyMath.Bearing br = d.length >= 3 ? AccuracyMath.bearing(d, sx, sy, lastAccuracy) : null;
+                AccuracyMath.Tone tone = AccuracyMath.tone(f, 100, 512, d.length == 0 ? 1 : d[0].snr, Math.max(1, d.length), 1);
+                AccuracyMath.Detection det = AccuracyMath.detection(AccuracyMath.bandName(f), f, d.length == 0 ? 1 : d[0].snr, Math.max(1, d.length));
+                w.write(String.format(Locale.US, "%.3f,%s,%d,%d,%.2f,%s,%.3f,%.3f,%.5f,%.3f,%s\n",
                         f, lastMesh.badge, lastMesh.devicesSeeing, lastMesh.sensorsSeeing,
-                        lastMesh.fix.uncertaintyM, lastMesh.contributors.replace(',', ';')));
+                        lastMesh.fix.uncertaintyM, lastMesh.contributors.replace(',', ';'),
+                        acc, br == null ? Double.NaN : br.sigma1Deg, tone.sigmaHz, det.pd, det.band));
             }
             w.close();
         } catch (Exception ignored) {}
@@ -555,6 +638,7 @@ public class SessionMapActivity extends AppCompatActivity implements SessionTran
                 map.getOverlays().add(circle(src, Math.max(2, lastMesh.fix.uncertaintyM), col));
             }
         }
+        refreshAccuracy();
         map.invalidate();
         plot.invalidate();
         StringBuilder sb = new StringBuilder();
@@ -715,8 +799,22 @@ public class SessionMapActivity extends AppCompatActivity implements SessionTran
                 float sx = cx + (float) (lastMesh.fix.xy.x * scale);
                 float sy = cy - (float) (lastMesh.fix.xy.y * scale);
                 canvas.drawCircle(sx, sy, (float) Math.max(8, lastMesh.fix.uncertaintyM * scale), p);
+            p.setStyle(Paint.Style.FILL);
+            canvas.drawText("source region " + lastMesh.badge + "  not a pinpoint", 12, getHeight() - 28, p);
+            }
+            if (lastAccuracy != null && Double.isFinite(lastAccuracy.expectedM) && lastMesh != null && lastMesh.fix != null && lastMesh.fix.xy != null) {
+                p.setStyle(Paint.Style.STROKE);
+                p.setColor(Color.MAGENTA);
+                float sx = cx + (float) (lastMesh.fix.xy.x * scale);
+                float sy = cy - (float) (lastMesh.fix.xy.y * scale);
+                canvas.drawCircle(sx, sy, (float) (lastAccuracy.semiMajor95M * scale), p);
+            }
+            if (lastSuggestion != null) {
+                p.setStyle(Paint.Style.STROKE);
+                p.setColor(Color.WHITE);
+                canvas.drawCircle(cx + (float) (lastSuggestion.x * scale), cy - (float) (lastSuggestion.y * scale), 10, p);
                 p.setStyle(Paint.Style.FILL);
-                canvas.drawText("source region " + lastMesh.badge + "  not a pinpoint", 12, getHeight() - 28, p);
+                canvas.drawText("suggested next phone", 12, 40, p);
             }
             p.setStyle(Paint.Style.FILL);
             p.setColor(Color.LTGRAY);
