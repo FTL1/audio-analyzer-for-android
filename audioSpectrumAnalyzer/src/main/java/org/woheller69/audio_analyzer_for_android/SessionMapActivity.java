@@ -73,7 +73,11 @@ public class SessionMapActivity extends AppCompatActivity implements SessionTran
     private LocalPlot plot;
     private GnssSync gnss;
     private SessionTransport transport;
-    private SessionCapture capture;
+    private SessionRecorder capture;
+    private LeaderBundleServer bundleServer;
+    private String sessionKeyHex;
+    private int bundlePort;
+    private String leaderBundleUrl = "";
     private boolean leader;
     private boolean feet;
     private String sessionId;
@@ -118,6 +122,10 @@ public class SessionMapActivity extends AppCompatActivity implements SessionTran
         row2.addView(btn("Chirp", v -> runChirp()));
         row2.addView(btn("Log GNSS", v -> logRawGnss()));
         row2.addView(btn("Wi-Fi Direct", v -> new WifiDirectHelper(this, this::onStatus).discover()));
+        LinearLayout row3 = new LinearLayout(this);
+        row3.addView(btn("Seal bundle", v -> sealBundle()));
+        row3.addView(btn("Queue", v -> startActivity(new android.content.Intent(this, QueueActivity.class))));
+        root.addView(row3);
         root.addView(row2);
 
         freqBox = field("30", "spacing frequency Hz");
@@ -193,25 +201,72 @@ public class SessionMapActivity extends AppCompatActivity implements SessionTran
 
     private void startCapture() {
         if (capture != null) capture.stop();
-        capture = new SessionCapture(this);
-        if (!capture.start()) {
+        androidx.preference.PreferenceManager.getDefaultSharedPreferences(this);
+        android.content.SharedPreferences p = androidx.preference.PreferenceManager.getDefaultSharedPreferences(this);
+        SensorChannelPrefs.migrate(this);
+        boolean[] enabled = SensorChannelPrefs.loadChannels(p);
+        capture = new SessionRecorder(this, sessionId, deviceId);
+        if (gnss != null) capture.setClock(gnss.gpsMinusElapsedNs(), gnss.uncertaintyNs());
+        if (!capture.start(enabled, p.getBoolean("fusionUsbMic", false), enabled[MultiChannelCapture.CH_CAMERA])) {
             Toast.makeText(this, capture.failReason(), Toast.LENGTH_LONG).show();
+            capture = null;
             return;
         }
-        status.setText("Capturing enabled Sensors-toggle channels at " + capture.rateHz() + " Hz, GPS-time stamped when GNSS time is locked.");
+        status.setText("Recording every enabled channel into a local session bundle at " + capture.rateHz() + " Hz.");
+    }
+
+    private void sealBundle() {
+        if (capture == null) {
+            Toast.makeText(this, "Start capture first.", Toast.LENGTH_LONG).show();
+            return;
+        }
+        try {
+            if (gnss != null) {
+                capture.setClock(gnss.gpsMinusElapsedNs(), gnss.uncertaintyNs());
+                if (gnss.hasFix()) {
+                    android.location.Location loc = gnss.getFix();
+                    long gps = SyncMath.gpsTimeNanos(android.os.SystemClock.elapsedRealtimeNanos(), gnss.gpsMinusElapsedNs());
+                    capture.addPosition(gps, loc.getLatitude(), loc.getLongitude(), loc.hasAccuracy() ? loc.getAccuracy() : -1);
+                }
+                for (double[] row : gnss.rawRows()) capture.addGnss(row);
+            }
+            byte[] key = sessionKeyHex == null ? null : BundleCrypto.fromHex(sessionKeyHex);
+            java.io.File f = capture.seal(key);
+            capture.stop();
+            capture = null;
+            String leader = leaderBundleUrl;
+            new Thread(() -> {
+                String s = UploadQueue.forward(this, leader);
+                runOnUiThread(() -> status.setText("Sealed " + f.getName() + ". " + s));
+            }).start();
+        } catch (Exception e) {
+            Toast.makeText(this, e.getMessage(), Toast.LENGTH_LONG).show();
+        }
     }
 
     private void startLeader() {
         leader = true;
         sessionId = UUID.randomUUID().toString().substring(0, 6);
+        sessionKeyHex = BundleCrypto.toHex(BundleCrypto.randomKey());
+        androidx.preference.PreferenceManager.getDefaultSharedPreferences(this).edit()
+                .putString("sessionKeyHex", sessionKeyHex).apply();
         transport = new SessionTransport(this, this);
         port = transport.startLeader(sessionId);
+        try {
+            bundleServer = new LeaderBundleServer(this, sessionKeyHex);
+            bundlePort = bundleServer.start();
+        } catch (Exception e) {
+            bundlePort = -1;
+        }
         String host = SessionTransport.localEndpointGuess();
-        String payload = SessionTransport.payload(sessionId, deviceId, host, port);
+        String payload = "IH2|" + sessionId + "|" + deviceId + "|" + host + "|" + port + "|" + bundlePort + "|" + sessionKeyHex;
+        leaderBundleUrl = "http://" + host + ":" + bundlePort;
+        androidx.preference.PreferenceManager.getDefaultSharedPreferences(this).edit()
+                .putString("leaderBundleUrl", leaderBundleUrl).apply();
         publishNfc(payload);
         Bitmap bmp = QrCodes.encode(payload, 280);
         if (bmp != null) qr.setImageBitmap(bmp);
-        status.setText("Leader " + payload + "\nNFC / QR / manual join. Clock handshake starts when a peer sends HELLO.");
+        status.setText("Leader " + payload + "\nNFC/QR carries the session key only. Sensor data stays on Wi-Fi or the upload queue.");
         redraw();
     }
 
@@ -219,12 +274,21 @@ public class SessionMapActivity extends AppCompatActivity implements SessionTran
         String raw = joinBox.getText().toString().trim();
         String host = raw;
         int p = port > 0 ? port : 0;
-        if (raw.startsWith("IH1|")) {
+        if (raw.startsWith("IH2|") || raw.startsWith("IH1|")) {
             String[] parts = raw.split("\\|");
             if (parts.length >= 5) {
                 sessionId = parts[1];
                 host = parts[3];
                 p = Integer.parseInt(parts[4]);
+            }
+            if (raw.startsWith("IH2|") && parts.length >= 7) {
+                bundlePort = Integer.parseInt(parts[5]);
+                sessionKeyHex = parts[6];
+                leaderBundleUrl = "http://" + host + ":" + bundlePort;
+                androidx.preference.PreferenceManager.getDefaultSharedPreferences(this).edit()
+                        .putString("sessionKeyHex", sessionKeyHex)
+                        .putString("leaderBundleUrl", leaderBundleUrl)
+                        .apply();
             }
         } else if (raw.contains(":")) {
             String[] hp = raw.split(":");
@@ -600,6 +664,7 @@ public class SessionMapActivity extends AppCompatActivity implements SessionTran
         if (gnss != null) gnss.stop();
         if (transport != null) transport.stop();
         if (capture != null) capture.stop();
+        if (bundleServer != null) bundleServer.stop();
         super.onDestroy();
     }
 

@@ -73,6 +73,14 @@
         android:titleCondensed="visual"/>
 
     <item
+        android:id="@+id/menu_queue"
+        android:enabled="true"
+        android:icon="@android:drawable/ic_menu_manage"
+        android:menuCategory="container"
+        android:title="Upload queue"
+        android:titleCondensed="queue"/>
+
+    <item
         android:id="@+id/menu_harmonics"
         android:enabled="true"
         android:icon="@android:drawable/ic_menu_manage"

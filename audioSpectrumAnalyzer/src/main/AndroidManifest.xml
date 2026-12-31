@@ -69,6 +69,10 @@
             android:label="Multi-phone"
             android:parentActivityName="org.woheller69.audio_analyzer_for_android.AnalyzerActivity" />
         <activity
+            android:name="org.woheller69.audio_analyzer_for_android.QueueActivity"
+            android:label="Upload queue"
+            android:parentActivityName="org.woheller69.audio_analyzer_for_android.AnalyzerActivity" />
+        <activity
             android:name="org.woheller69.audio_analyzer_for_android.VisualModeActivity"
             android:label="Visual mode"
             android:parentActivityName="org.woheller69.audio_analyzer_for_android.AnalyzerActivity" />

@@ -162,6 +162,33 @@
     </PreferenceCategory>
 
     <PreferenceCategory
+        android:key="serverForward"
+        android:title="Store and forward" >
+        <EditTextPreference
+            android:key="serverUrl"
+            android:title="Server URL"
+            android:summary="Dashboard and ingest base URL, for example http://m70:8080" />
+        <EditTextPreference
+            android:key="serverToken"
+            android:title="Server token"
+            android:summary="Per-device token. The session key from pairing is sent separately."
+            android:inputType="textPassword" />
+        <CheckBoxPreference
+            android:defaultValue="false"
+            android:key="sendToServer"
+            android:title="Send to server"
+            android:summary="Forward sealed session bundles to the configured server when the queue runs." />
+        <CheckBoxPreference
+            android:defaultValue="true"
+            android:key="uploadWifiOnly"
+            android:title="Upload only on Wi-Fi" />
+        <CheckBoxPreference
+            android:defaultValue="false"
+            android:key="uploadChargingOnly"
+            android:title="Upload only when charging" />
+    </PreferenceCategory>
+
+    <PreferenceCategory
         android:key="miscellaneous"
         android:title="@string/preference_miscellaneous" >
         <CheckBoxPreference

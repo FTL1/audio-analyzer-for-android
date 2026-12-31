@@ -329,6 +329,9 @@ public class AnalyzerActivity extends AppCompatActivity
         } else if (itemId == R.id.menu_visual) {
             startActivity(new Intent(this, VisualModeActivity.class));
             return true;
+        } else if (itemId == R.id.menu_queue) {
+            startActivity(new Intent(this, QueueActivity.class));
+            return true;
         } else {
             return super.onOptionsItemSelected(item);
         }

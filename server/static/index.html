@@ -1,0 +1,70 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>Infraharmonic Detector</title>
+  <style>
+    body { font-family: sans-serif; background: #111; color: #eee; margin: 1.5rem; }
+    canvas { background: #000; width: 100%; max-width: 720px; height: 360px; }
+    a { color: #8cf; }
+    .low { color: #f88; }
+  </style>
+</head>
+<body>
+  <h1>Infraharmonic Detector</h1>
+  <p>Local dashboard. No analytics. Map is a local x/y view from phone positions.</p>
+  <div id="sessions"></div>
+  <h2 id="title">Session</h2>
+  <canvas id="map" width="720" height="360"></canvas>
+  <pre id="detail"></pre>
+  <script>
+    async function load() {
+      const sessions = await (await fetch('/api/sessions')).json();
+      const root = document.getElementById('sessions');
+      root.innerHTML = sessions.map(s => `<div><a href="#" data-id="${s.session_id}">${s.session_id}</a> (${s.phones} bundles)</div>`).join('') || '<p>No sessions yet.</p>';
+      root.querySelectorAll('a').forEach(a => a.onclick = (e) => { e.preventDefault(); openSession(a.dataset.id); });
+    }
+    async function openSession(id) {
+      const data = await (await fetch('/api/sessions/' + id + '?family_hz=30')).json();
+      document.getElementById('title').textContent = 'Session ' + id;
+      document.getElementById('detail').textContent = JSON.stringify({
+        source: data.source, coherence: data.coherence, families: data.families,
+        contributors: data.contributors, rtk: data.rtk, phones: data.phones
+      }, null, 2);
+      draw(data);
+    }
+    function draw(data) {
+      const c = document.getElementById('map');
+      const g = c.getContext('2d');
+      g.clearRect(0, 0, c.width, c.height);
+      if (!data.phones || !data.phones.length) return;
+      const lat0 = data.phones[0].lat, lon0 = data.phones[0].lon;
+      const xy = data.phones.map(p => [
+        (p.lon - lon0) * 111320 * Math.cos(lat0 * Math.PI / 180),
+        (p.lat - lat0) * 111320
+      ]);
+      const scale = 8, cx = c.width / 2, cy = c.height / 2;
+      const lambda = 343 / 30;
+      xy.forEach((p, i) => {
+        const x = cx + p[0] * scale, y = cy - p[1] * scale;
+        g.strokeStyle = '#3af';
+        g.beginPath(); g.arc(x, y, lambda / 4 * scale, 0, 7); g.stroke();
+        g.strokeStyle = '#fc3';
+        g.beginPath(); g.arc(x, y, lambda / 2 * scale, 0, 7); g.stroke();
+        g.fillStyle = '#6ff';
+        g.beginPath(); g.arc(x, y, 5, 0, 7); g.fill();
+        g.fillStyle = '#fff';
+        g.fillText(data.phones[i].device_id, x + 8, y);
+      });
+      if (data.source && data.source.x !== undefined) {
+        const x = cx + data.source.x * scale, y = cy - data.source.y * scale;
+        g.strokeStyle = data.source.confidence === 'low' ? '#f55' : '#5f5';
+        g.beginPath(); g.arc(x, y, Math.max(8, (data.source.uncertainty_m || 5) * scale), 0, 7); g.stroke();
+        g.fillStyle = '#fff';
+        g.fillText('source ' + data.source.confidence + ' (region, not a pinpoint)', 12, 20);
+      }
+    }
+    load();
+  </script>
+</body>
+</html>

@@ -71,13 +71,14 @@ Fusion can also enable magnetometer (µT, detrended), uncalibrated accelerometer
 Menu → **Multi-phone**. No Google Play Services: pairing, location, and maps use AOSP APIs and OpenStreetMap tiles via osmdroid, with a local x/y view if tiles are missing.
 
 1. On each phone, set the Sensors toggles first. A session captures every channel that phone has enabled, not only the mic, and stamps samples in GPS time when GNSS raw clock is locked.
-2. One phone taps **Lead**. Share the session by NFC payload where the platform still allows NDEF push, by the QR code, or by typing the `IH1|...` payload / `host:port` on the same Wi-Fi. Wi-Fi Direct group formation is stubbed; if there is no shared network, join the leader IP manually.
+2. One phone taps **Lead**. Share the session by NFC payload where the platform still allows NDEF push, by the QR code, or by typing the `IH2|...` payload on the same Wi-Fi. The payload carries the session id, endpoint, and session key. Sensor data never goes over NFC. Wi-Fi Direct discovery is available; if the group does not form, join the leader IP manually.
 3. **Capture** then **Share** sends the enabled channels. The leader aggregates. **Localize** uses every channel with usable SNR and cross-device coherence for the selected family (or `auto`), weighted by SNR, coherence, and timing uncertainty. The legend names the devices and sensors that contributed. A low-confidence result is drawn as an uncertainty region, not a pinpoint. Two phones show a low-confidence hyperbola midpoint only.
 4. Spacing circles use `lambda = c/f`, with `c` from the temperature sensor when the speed box is blank. Pair lines are green, amber, or red. Distances toggle between metres and feet.
 5. Time sync prefers `GnssMeasurement` / `GnssClock` mapped onto `elapsedRealtimeNanos`. Enable Developer options → Force full GNSS measurements. The app measures raw-measurement cadence because AOSP has no duty-cycle flag.
 6. Relative baselines use double-differenced pseudorange. Carrier-phase float RTK is not implemented.
 7. **Chirp** plays a short ranging chirp. Two-way distance and clock offset use the exchange math; agreement versus GNSS is shown when both exist. Real multi-phone chirp timing still needs device testing.
-8. Raw GNSS rows and the leader families CSV stay on the phone. Nothing is sent to a cloud service. Local Wi-Fi traffic stays on the session network.
+8. **Capture** records every enabled channel locally with GPS time, GNSS raw rows, and positions. **Seal bundle** writes a checksummed zip, encrypts it with the session key when paired, and queues it. The queue forwards to the leader over local Wi-Fi and, if **Send to server** is on, to the configured server. Uploads are chunked and resumable, retried with backoff, and de-duplicated by SHA-256. Menu → **Upload queue** shows status. Preferences can limit uploads to Wi-Fi or charging.
+9. Server URL and token are in Preferences. Open the server URL in a browser to view the dashboard. Deploy notes are in `server/README.md`. Nothing is sent to a cloud analytics service.
 
 ### Visual mode
 
