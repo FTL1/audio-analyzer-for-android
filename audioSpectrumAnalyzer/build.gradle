@@ -31,7 +31,21 @@ android {
         targetCompatibility JavaVersion.VERSION_1_8
     }
 
+    // Shared debug key so local builds and every CI run install over each other.
+    // This is a development debug key, not a release key.
+    signingConfigs {
+        debug {
+            storeFile file("infraharmonic-debug.keystore")
+            storePassword "android"
+            keyAlias "infraharmonic-debug"
+            keyPassword "android"
+        }
+    }
+
     buildTypes {
+        debug {
+            signingConfig signingConfigs.debug
+        }
         release {
             shrinkResources true
             minifyEnabled true
