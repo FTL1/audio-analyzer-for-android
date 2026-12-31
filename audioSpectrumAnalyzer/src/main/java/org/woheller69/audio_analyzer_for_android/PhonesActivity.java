@@ -69,7 +69,7 @@ public class PhonesActivity extends AppCompatActivity implements SensorEventList
                 startActivity(new Intent(this, MicProbeActivity.class)));
         page.addView(Ui.button(this, "Open calibration entry", false));
         page.getChildAt(page.getChildCount() - 1).setOnClickListener(v ->
-                startActivity(new Intent(this, CalibrationActivity.class)));
+                startActivity(new Intent(this, GuidedCalActivity.class)));
         page.addView(Ui.button(this, "Skip step (marks Partial)", false));
         page.getChildAt(page.getChildCount() - 1).setOnClickListener(v -> {
             getSharedPreferences("ui_v3", MODE_PRIVATE).edit().putBoolean("phonePartial", true).apply();
