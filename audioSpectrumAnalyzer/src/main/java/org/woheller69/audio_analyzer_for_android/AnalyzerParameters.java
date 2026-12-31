@@ -41,6 +41,42 @@ class AnalyzerParameters {
     double[] micGainDB = null;  // should have fftLen/2+1 elements, i.e. include DC.
     String calibName = null;
 
+    static final String INPUT_MICROPHONE = "microphone";
+    static final String INPUT_ACCELEROMETER = "accelerometer";
+    static final String INPUT_GYROSCOPE = "gyroscope";
+    static final String INPUT_BAROMETER = "barometer";
+
+    String inputSource = INPUT_MICROPHONE;
+    String sensorAxis = "z";
+    String accelGravityMode = "linear";
+    double measuredRateHz = 0;
+    double nyquistHz = 0;
+    String sensorUnit = "";
+    String dbRefLabel = "dBFS";
+    String sensorName = "";
+    boolean rateLimitedTo200Hz = false;
+
+    boolean isSensorInput() {
+        return INPUT_ACCELEROMETER.equals(inputSource)
+                || INPUT_GYROSCOPE.equals(inputSource)
+                || INPUT_BAROMETER.equals(inputSource);
+    }
+
+    SensorSampler.Kind sensorKind() {
+        if (INPUT_GYROSCOPE.equals(inputSource)) return SensorSampler.Kind.GYROSCOPE;
+        if (INPUT_BAROMETER.equals(inputSource)) return SensorSampler.Kind.BAROMETER;
+        return SensorSampler.Kind.ACCELEROMETER;
+    }
+
+    static int recommendFftLen(double rateHz) {
+        double target = Math.max(64, rateHz * 10.0); // ~10 s window for sub-Hz bins
+        int fft = 64;
+        while (fft < target && fft < 32768) {
+            fft *= 2;
+        }
+        return fft;
+    }
+
     AnalyzerParameters(Resources res) {
         getAudioSourceNameFromIdPrepare(res);
     }

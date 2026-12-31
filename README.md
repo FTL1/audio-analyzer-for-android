@@ -34,6 +34,31 @@ Or via this link (with fees)
 
 >  A fork of [Audio spectrum Analyzer for Android](https://code.google.com/p/audio-analyzer-for-android/) (See README.old for its original readme)
 
+## This fork: microphone plus uncalibrated motion and pressure sensors
+
+This personal fork keeps the original microphone analyser and adds three extra input sources for low-frequency work. All sensor readings are **uncalibrated**. Spectrum dB* is relative to a stated unit reference, not a laboratory calibration.
+
+| Input | Sensor | Units | Best for |
+| --- | --- | --- | --- |
+| Microphone | existing `AudioRecord` path | dBFS | Audible sound, plus some low end the mic can still hear |
+| Accelerometer | `TYPE_LINEAR_ACCELERATION`, or raw accel + high-pass | m/s², dB re 1 m/s² | Structure-borne vibration, phone/body motion |
+| Gyroscope | `TYPE_GYROSCOPE` | rad/s, dB re 1 rad/s | Rotational / rocking vibration |
+| Barometer | `TYPE_PRESSURE` | Pa fluctuation, dB re 1 Pa | True airborne infrasound (pressure waves) |
+
+### How to use a sensor mode
+
+1. Open **Preferences → Input source** and choose Accelerometer, Gyroscope, or Barometer.
+2. For accelerometer or gyroscope, pick axis **X / Y / Z / vector magnitude**. Accelerometer can use linear acceleration (gravity removed) or raw accelerometer plus a 0.25 Hz high-pass.
+3. The app requests the fastest rate the device allows. On Android 12+ that needs the normal permission `HIGH_SAMPLING_RATE_SENSORS` (declared in the manifest) to go above 200 Hz.
+4. The achieved sample rate is measured from sensor timestamps, shown on **SAMPLE/S**, and used for the FFT. Irregular timestamps are linearly resampled onto a uniform grid first.
+5. The frequency axis defaults to log scale and a view up to `min(100 Hz, Nyquist)`. Nyquist is half the measured rate and is drawn on the plot. Barometer rates are often only tens of Hz, so its usable infrasound bandwidth is correspondingly small.
+6. FFT length is lengthened automatically so sub-1 Hz to 10 Hz bins can be resolved when the sample rate allows. You can still change FFT LEN, overlap, averaging, 1D/2D, and log/linear axis.
+7. **Rec** in a sensor mode writes CSV of raw timestamped samples under the app documents directory (path is shown in a toast). Microphone mode still writes WAV.
+
+Install the debug APK by sideloading. This fork is not published to any app store.
+
+Original project copyright and Apache 2.0 license are unchanged. Sensor-mode additions are modifications on top of that work.
+
   This software shows the frequency components' magnitude distribution (called spectrum) of the sound heard by your cell phone. Can be used to help tuning musical instrument or tone in singing, (tentative) measure environmental noise and sound revent education or experiments.
 
   <img src="fastlane/metadata/android/en-US/images/phoneScreenshots/01.png" width="150"/> <img src="fastlane/metadata/android/en-US/images/phoneScreenshots/02.png" width="150"/> 
@@ -57,8 +82,9 @@ Or via this link (with fees)
 
 ## Permissions
 
-* Microphone, of course.
-* External storage (e.g MicroSD card), if you want to record the sound.
+* Microphone, of course, in microphone mode.
+* `HIGH_SAMPLING_RATE_SENSORS` so accelerometer and gyroscope can be read faster than 200 Hz on Android 12+.
+* External storage (e.g MicroSD card), if you want to record microphone WAV files. Sensor CSV logs are written to the app-specific documents directory.
 
 ## Privacy
 

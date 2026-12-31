@@ -168,6 +168,10 @@ class AnalyzerViews {
         notifyToast(text);
     }
 
+    void notifyCSVSaved(final String path) {
+        notifyToast(activity.getString(R.string.csv_saved) + path);
+    }
+
     void notifyToast(final String st) {
         activity.runOnUiThread(new Runnable() {
             @Override
@@ -252,6 +256,10 @@ class AnalyzerViews {
 
         int itemId = view.getId();
         if (itemId == R.id.button_sample_rate){
+            if (activity.analyzerParam != null && activity.analyzerParam.isSensorInput()) {
+                notifyToast(activity.getString(R.string.sensor_rate_fixed));
+                return;
+            }
             popupMenuSampleRate.showAtLocation(view, gravity, x_left, y_bottom);
         } else if (itemId == R.id.button_fftlen) {
             popupMenuFFTLen.showAtLocation(view, gravity, x_left, y_bottom);
@@ -369,7 +377,7 @@ class AnalyzerViews {
         AnalyzerUtil.freq2Cent(textCur, f1, " ");
         textCur.append(") ");
         SBNumFormat.fillInNumFixedWidth(textCur, graphView.getCursorDB(), 3, 1);
-        textCur.append("dB");
+        textCur.append(activity.analyzerParam != null && activity.analyzerParam.isSensorInput() ? "dB*" : "dB");
         textCur.getChars(0, Math.min(textCur.length(), textCurChar.length), textCurChar, 0);
 
         ((TextView) activity.findViewById(R.id.textview_cur))
@@ -378,12 +386,21 @@ class AnalyzerViews {
 
     private void refreshRMSLabel(double dtRMSFromFT) {
         textRMS.setLength(0);
-        textRMS.append("RMS:dB \n");
-        SBNumFormat.fillInNumFixedWidth(textRMS, 20*Math.log10(dtRMSFromFT), 3, 1);
-        textRMS.getChars(0, Math.min(textRMS.length(), textRMSChar.length), textRMSChar, 0);
-
+        if (activity.analyzerParam != null && activity.analyzerParam.isSensorInput()) {
+            textRMS.append("RMS uncal\n");
+            if (dtRMSFromFT >= 0.01) {
+                SBNumFormat.fillInNumFixedWidth(textRMS, dtRMSFromFT, 2, 3);
+            } else {
+                textRMS.append(String.format(java.util.Locale.US, "%7.4f", dtRMSFromFT));
+            }
+            textRMS.append(" ");
+            textRMS.append(activity.analyzerParam.sensorUnit);
+        } else {
+            textRMS.append("RMS:dB \n");
+            SBNumFormat.fillInNumFixedWidth(textRMS, 20*Math.log10(dtRMSFromFT), 3, 1);
+        }
         TextView tv = (TextView) activity.findViewById(R.id.textview_RMS);
-        tv.setText(textRMSChar, 0, textRMSChar.length);
+        tv.setText(textRMS.toString());
         tv.invalidate();
     }
 
@@ -395,7 +412,7 @@ class AnalyzerViews {
         AnalyzerUtil.freq2Cent(textPeak, maxAmpFreq, " ");
         textPeak.append(") ");
         SBNumFormat.fillInNumFixedWidth(textPeak, maxAmpDB, 3, 1);
-        textPeak.append("dB");
+        textPeak.append(activity.analyzerParam != null && activity.analyzerParam.isSensorInput() ? "dB*" : "dB");
         textPeak.getChars(0, Math.min(textPeak.length(), textPeakChar.length), textPeakChar, 0);
 
         TextView tv = (TextView) activity.findViewById(R.id.textview_peak);

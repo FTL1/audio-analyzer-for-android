@@ -262,18 +262,31 @@ class STFT {
             Log.e("STFT", "dsLen > ds.length !");
             dsLen = ds.length;
         }
+        double[] tmp = new double[dsLen];
+        for (int i = 0; i < dsLen; i++) {
+            tmp[i] = ds[i] / 32768.0;
+        }
+        feedData(tmp, dsLen);
+    }
+
+    /** Feed already-scaled samples (audio full-scale = 1.0, or native sensor units). */
+    public void feedData(double[] ds, int dsLen) {
+        if (dsLen > ds.length) {
+            Log.e("STFT", "dsLen > ds.length !");
+            dsLen = ds.length;
+        }
         int inLen = spectrumAmpIn.length;
         int outLen = spectrumAmpOut.length;
         int dsPt = 0;           // input data point to be read
         while (dsPt < dsLen) {
             while (spectrumAmpPt < 0 && dsPt < dsLen) {  // skip data when hopLen > fftLen
-                double s = ds[dsPt++] / 32768.0;
+                double s = ds[dsPt++];
                 spectrumAmpPt++;
                 cumRMS += s*s;
                 cntRMS++;
             }
             while (spectrumAmpPt < inLen && dsPt < dsLen) {
-                double s = ds[dsPt++] / 32768.0;
+                double s = ds[dsPt++];
                 spectrumAmpIn[spectrumAmpPt++] = s;
                 cumRMS += s*s;
                 cntRMS++;
@@ -352,7 +365,7 @@ class STFT {
     }
 
     double getRMS() {
-        if (cntRMS > 8000/30) {
+        if (cntRMS > Math.max(8, sampleRate/30)) {
             outRMS = sqrt(cumRMS / cntRMS * 2.0);  // "* 2.0" normalize to sine wave.
             cumRMS = 0;
             cntRMS = 0;

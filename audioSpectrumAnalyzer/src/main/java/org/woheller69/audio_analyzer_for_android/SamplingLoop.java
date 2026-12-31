@@ -54,6 +54,7 @@ class SamplingLoop extends Thread {
     private double[] spectrumDBcopy;   // XXX, transfers data from SamplingLoop to AnalyzerGraphic
 
     private final AnalyzerActivity activity;
+    private volatile SensorSampler sensorSampler;
 
     volatile double wavSecRemain;
     volatile double wavSec = 0;
@@ -152,6 +153,11 @@ class SamplingLoop extends Thread {
             Log.i(TAG, "wait more.." + (500 - (tEnd - tStart)) + " ms");
             // Wait until previous instance of AudioRecord fully released.
             SleepWithoutInterrupt(500 - (tEnd - tStart));
+        }
+
+        if (analyzerParam.isSensorInput()) {
+            runSensor();
+            return;
         }
 
         int minBytes = AudioRecord.getMinBufferSize(analyzerParam.sampleRate, AudioFormat.CHANNEL_IN_MONO,
@@ -321,6 +327,134 @@ class SamplingLoop extends Thread {
         }
     }
 
+    private void runSensor() {
+        final SensorSampler.Kind kind = analyzerParam.sensorKind();
+        final String channel = AnalyzerParameters.INPUT_BAROMETER.equals(analyzerParam.inputSource)
+                ? "pressure" : analyzerParam.sensorAxis;
+
+        final SensorCsvWriter csvWriter = new SensorCsvWriter(activity);
+        final boolean bSaveCsvLoop = activity.bSaveWav;
+
+        sensorSampler = new SensorSampler(activity, kind, analyzerParam.sensorAxis,
+                analyzerParam.accelGravityMode, new SensorSampler.RawSampleListener() {
+            @Override
+            public void onRawSample(long timestampNs, float v0, float v1, float v2, double selected) {
+                if (bSaveCsvLoop) {
+                    csvWriter.push(timestampNs, v0, v1, v2, selected, channel);
+                }
+            }
+        });
+
+        if (!sensorSampler.start()) {
+            activity.analyzerViews.notifyToast(sensorSampler.getFailReason());
+            return;
+        }
+        if (bSaveCsvLoop) {
+            csvWriter.start(analyzerParam.inputSource, channel, sensorSampler.getSensorName(),
+                    sensorSampler.getUnitLabel(), sensorSampler.guessRateHz());
+            wavSecRemain = 0;
+            wavSec = 0;
+        }
+
+        long timeout = kind == SensorSampler.Kind.BAROMETER ? 4000 : 2000;
+        if (!sensorSampler.waitForRateLock(timeout)) {
+            activity.analyzerViews.notifyToast("Timed out waiting for " + analyzerParam.inputSource + " samples.");
+            sensorSampler.stop();
+            sensorSampler = null;
+            if (bSaveCsvLoop) {
+                csvWriter.stop();
+            }
+            return;
+        }
+
+        double measured = sensorSampler.getMeasuredRateHz();
+        analyzerParam.measuredRateHz = measured;
+        analyzerParam.nyquistHz = measured / 2.0;
+        analyzerParam.sampleRate = Math.max(1, (int) Math.round(measured));
+        analyzerParam.sensorUnit = sensorSampler.getUnitLabel();
+        analyzerParam.dbRefLabel = sensorSampler.getDbReferenceLabel();
+        analyzerParam.sensorName = sensorSampler.getSensorName();
+        analyzerParam.rateLimitedTo200Hz = sensorSampler.isRateLimitedTo200Hz();
+        analyzerParam.isAWeighting = false;
+        analyzerParam.micGainDB = null;
+        analyzerParam.calibName = null;
+
+        double windowSec = analyzerParam.fftLen / Math.max(1.0, measured);
+        if (windowSec < 4.0 || windowSec > 24.0) {
+            analyzerParam.fftLen = AnalyzerParameters.recommendFftLen(measured);
+            analyzerParam.hopLen = (int) (analyzerParam.fftLen * (1 - analyzerParam.overlapPercent / 100) + 0.5);
+            if (analyzerParam.hopLen < 1) analyzerParam.hopLen = 1;
+        }
+
+        Log.i(TAG, "Sensor mode " + analyzerParam.inputSource
+                + " sensor=" + analyzerParam.sensorName
+                + " measuredRate=" + measured
+                + " Hz nyquist=" + analyzerParam.nyquistHz
+                + " minDelayUs=" + sensorSampler.getMinDelayUs()
+                + " limited200=" + analyzerParam.rateLimitedTo200Hz);
+
+        activity.onSensorRateReady(analyzerParam);
+
+        stft = new STFT(analyzerParam);
+        stft.setAWeighting(false);
+        if (spectrumDBcopy == null || spectrumDBcopy.length != analyzerParam.fftLen / 2 + 1) {
+            spectrumDBcopy = new double[analyzerParam.fftLen / 2 + 1];
+        }
+
+        if (bSaveCsvLoop) {
+            csvWriter.setSampleRateHz(measured);
+            Log.i(TAG, "CSV write to file " + csvWriter.getPath());
+        }
+
+        int readChunkSize = analyzerParam.hopLen;
+        readChunkSize = Math.min(readChunkSize, Math.max(8, analyzerParam.sampleRate / 5));
+        if (readChunkSize < 1) readChunkSize = 1;
+        double[] samples = new double[readChunkSize];
+
+        activity.analyzerViews.notifyToast(String.format(java.util.Locale.US,
+                "%s %.1f Hz, Nyquist %.1f Hz, uncalibrated %s",
+                analyzerParam.inputSource, measured, analyzerParam.nyquistHz, analyzerParam.sensorUnit));
+
+        while (isRunning) {
+            int n = sensorSampler.read(samples, readChunkSize);
+            if (n < 0) {
+                if (isRunning && sensorSampler.isFailed()) {
+                    activity.analyzerViews.notifyToast(sensorSampler.getFailReason());
+                }
+                break;
+            }
+            if (bSaveCsvLoop) {
+                wavSec = csvWriter.secondsWritten();
+                wavSecRemain = 0;
+                activity.analyzerViews.updateRec(wavSec);
+            }
+            if (isPaused1) {
+                continue;
+            }
+            if (n > 0) {
+                stft.feedData(samples, n);
+            }
+            if (stft.nElemSpectrumAmp() >= analyzerParam.nFFTAverage) {
+                final double[] spectrumDB = stft.getSpectrumAmpDB();
+                System.arraycopy(spectrumDB, 0, spectrumDBcopy, 0, spectrumDB.length);
+                activity.analyzerViews.update(spectrumDBcopy);
+                stft.calculatePeak();
+                activity.maxAmpFreq = stft.maxAmpFreq;
+                activity.maxAmpDB = stft.maxAmpDB;
+                activity.dtRMS = stft.getRMS();
+                activity.dtRMSFromFT = stft.getRMSFromFT();
+            }
+        }
+
+        Log.i(TAG, "Sensor loop stopping. measuredRate=" + sensorSampler.getMeasuredRateHz());
+        sensorSampler.stop();
+        sensorSampler = null;
+        if (bSaveCsvLoop) {
+            csvWriter.stop();
+            activity.analyzerViews.notifyCSVSaved(csvWriter.getPath());
+        }
+    }
+
     void setAWeighting(boolean isAWeighting) {
         if (stft != null) {
             stft.setAWeighting(isAWeighting);
@@ -337,6 +471,9 @@ class SamplingLoop extends Thread {
 
     void finish() {
         isRunning = false;
+        if (sensorSampler != null) {
+            sensorSampler.stop();
+        }
         interrupt();
     }
 }

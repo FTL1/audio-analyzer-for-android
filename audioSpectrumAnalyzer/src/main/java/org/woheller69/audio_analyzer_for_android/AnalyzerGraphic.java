@@ -47,7 +47,7 @@ public class AnalyzerGraphic extends View {
     private double xZoom, yZoom;     // horizontal and vertical scaling
     private double xShift, yShift;   // horizontal and vertical translation, in unit 1 unit
     static final double minDB = -144f;    // hard lower bound for dB
-    static final double maxDB = 12f;      // hard upper bound for dB
+    static final double maxDB = 36f;      // hard upper bound for dB (headroom for sensor units)
 
     private int canvasWidth, canvasHeight;   // size of my canvas
     private int[] myLocation = {0, 0}; // window location on screen
@@ -368,12 +368,34 @@ public class AnalyzerGraphic extends View {
         fpsCounter.inc();
         isBusy = true;
         if (showMode == PlotMode.SPECTRUM) {
-            spectrumPlot.addCalibCurve(analyzerParamCache.micGainDB, null, analyzerParamCache.calibName);
+            if (analyzerParamCache != null && analyzerParamCache.isSensorInput()) {
+                spectrumPlot.addCalibCurve(null, null, overlayLabel());
+            } else if (analyzerParamCache != null) {
+                spectrumPlot.addCalibCurve(analyzerParamCache.micGainDB, null, analyzerParamCache.calibName);
+            }
             spectrumPlot.drawSpectrumPlot(c, savedDBSpectrum);
         } else {
             spectrogramPlot.drawSpectrogramPlot(c);
+            if (analyzerParamCache != null && analyzerParamCache.isSensorInput()) {
+                spectrumPlot.addCalibCurve(null, null, null);
+                android.graphics.Paint p = new android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG);
+                p.setColor(0x99FFFF00);
+                p.setTextSize(12f * getResources().getDisplayMetrics().density);
+                c.drawText(overlayLabel(), 12f * getResources().getDisplayMetrics().density,
+                        18f * getResources().getDisplayMetrics().density, p);
+            }
         }
         isBusy = false;
+    }
+
+    private String overlayLabel() {
+        if (analyzerParamCache == null) {
+            return "";
+        }
+        String nyquist = analyzerParamCache.nyquistHz > 0
+                ? String.format(java.util.Locale.US, "  Nyquist %.1f Hz", analyzerParamCache.nyquistHz)
+                : "";
+        return "UNCALIBRATED  " + analyzerParamCache.dbRefLabel + nyquist;
     }
 
     // All FFT data will enter this view through this interface
