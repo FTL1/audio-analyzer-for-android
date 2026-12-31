@@ -6,6 +6,8 @@ import android.hardware.Sensor;
 import android.hardware.SensorEvent;
 import android.hardware.SensorEventListener;
 import android.hardware.SensorManager;
+import android.os.Handler;
+import android.os.HandlerThread;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -72,16 +74,19 @@ public final class ProbeCapture {
             @Override public void onAccuracyChanged(Sensor sensor, int accuracy) {}
         };
         boolean baroOk = false;
+        HandlerThread sensorThread = new HandlerThread("probe-sensors");
+        sensorThread.start();
+        Handler sensorHandler = new Handler(sensorThread.getLooper());
         if (sm != null) {
             Sensor p = sm.getDefaultSensor(Sensor.TYPE_PRESSURE);
             Sensor a = sm.getDefaultSensor(Sensor.TYPE_ACCELEROMETER);
             Sensor g = sm.getDefaultSensor(Sensor.TYPE_GRAVITY);
             if (g == null) g = sm.getDefaultSensor(Sensor.TYPE_ROTATION_VECTOR);
             Sensor tempSensor = sm.getDefaultSensor(Sensor.TYPE_AMBIENT_TEMPERATURE);
-            if (p != null) baroOk = sm.registerListener(listener, p, SensorManager.SENSOR_DELAY_FASTEST);
-            if (a != null) sm.registerListener(listener, a, SensorManager.SENSOR_DELAY_FASTEST);
-            if (g != null) sm.registerListener(listener, g, SensorManager.SENSOR_DELAY_GAME);
-            if (tempSensor != null) sm.registerListener(listener, tempSensor, SensorManager.SENSOR_DELAY_NORMAL);
+            if (p != null) baroOk = sm.registerListener(listener, p, SensorManager.SENSOR_DELAY_FASTEST, sensorHandler);
+            if (a != null) sm.registerListener(listener, a, SensorManager.SENSOR_DELAY_FASTEST, sensorHandler);
+            if (g != null) sm.registerListener(listener, g, SensorManager.SENSOR_DELAY_GAME, sensorHandler);
+            if (tempSensor != null) sm.registerListener(listener, tempSensor, SensorManager.SENSOR_DELAY_NORMAL, sensorHandler);
             r.sensorNote = "barometer requested SENSOR_DELAY_FASTEST"
                     + (p == null ? "; no pressure sensor" : "; minDelayUs=" + p.getMinDelay())
                     + (g == null ? "; no gravity or rotation vector" : "; gravity from " + g.getName());
@@ -91,6 +96,7 @@ public final class ProbeCapture {
             else Thread.sleep(millis);
         } finally {
             if (sm != null) sm.unregisterListener(listener);
+            sensorThread.quitSafely();
         }
         r.baroPa = toArray(baro);
         r.baroT = toArray(baroT);

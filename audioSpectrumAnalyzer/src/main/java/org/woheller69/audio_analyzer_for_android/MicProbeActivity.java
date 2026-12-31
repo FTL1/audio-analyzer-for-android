@@ -410,7 +410,9 @@ public class MicProbeActivity extends AppCompatActivity implements SensorEventLi
         accelBase = 9.8f;
         if (sensors == null) return;
         Sensor a = sensors.getDefaultSensor(Sensor.TYPE_ACCELEROMETER);
-        if (a != null) sensors.registerListener(this, a, SensorManager.SENSOR_DELAY_GAME);
+        android.os.HandlerThread thread = new android.os.HandlerThread("probe-activity-accel");
+        thread.start();
+        if (a != null) sensors.registerListener(this, a, SensorManager.SENSOR_DELAY_GAME, new android.os.Handler(thread.getLooper()));
     }
 
     private void stopAccel() {

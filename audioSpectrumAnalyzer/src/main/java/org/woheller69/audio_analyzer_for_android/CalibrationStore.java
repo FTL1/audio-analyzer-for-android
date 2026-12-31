@@ -24,6 +24,21 @@ public final class CalibrationStore {
         return "CALIBRATED  " + prefs(c).getString("accuracy", "rating pending");
     }
 
+    public static void saveTest(Context c, String kind, String state, String result) {
+        String stamp = new SimpleDateFormat("yyyy-MM-dd HH:mm", Locale.US).format(new Date());
+        prefs(c).edit()
+                .putString("test_" + kind, state)
+                .putString("result_" + kind, result)
+                .putString(kind + "_dated", stamp)
+                .apply();
+        try {
+            java.io.File file = new java.io.File(c.getFilesDir(), "calibration-report.txt");
+            java.io.FileWriter w = new java.io.FileWriter(file, true);
+            w.write(stamp + "  " + kind + "  " + state + "  " + result.replace('\n', ' ') + "\n");
+            w.close();
+        } catch (Exception ignored) {}
+    }
+
     public static void save(Context c, String kind, double value, String accuracy) {
         String stamp = new SimpleDateFormat("yyyy-MM-dd HH:mm", Locale.US).format(new Date());
         prefs(c).edit()

@@ -72,6 +72,10 @@ final class Ui {
         b.setTextColor(primary ? 0xFF071014 : TEXT);
         b.setBackground(box(primary ? ACCENT : 0xFF161B1E, primary ? ACCENT : 0xFF4A555B, 18, c));
         b.setPadding(dp(c, 12), dp(c, 6), dp(c, 12), dp(c, 6));
+        b.setClickable(true);
+        b.setFocusable(true);
+        b.setMinHeight(dp(c, 48));
+        b.setContentDescription(label);
         return b;
     }
 

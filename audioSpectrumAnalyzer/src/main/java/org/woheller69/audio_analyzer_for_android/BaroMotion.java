@@ -30,6 +30,7 @@ public final class BaroMotion {
         private final java.util.ArrayList<Long> times = new java.util.ArrayList<>();
         public double lastHeightM;
         public double lastCorrectionPa;
+        private long lastFftNs;
 
         public void setGravity(float x, float y, float z) {
             gx = x;
@@ -68,7 +69,9 @@ public final class BaroMotion {
         /** Corrected pressure in pascals. */
         public double correct(double rawPa) {
             setPressurePa(rawPa);
-            if (vert.size() >= 32) {
+            long now = times.isEmpty() ? 0 : times.get(times.size() - 1);
+            if (vert.size() >= 32 && now - lastFftNs > 250_000_000L) {
+                lastFftNs = now;
                 double[] a = new double[vert.size()];
                 double[] t = new double[vert.size()];
                 for (int i = 0; i < a.length; i++) {

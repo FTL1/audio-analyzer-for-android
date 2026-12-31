@@ -12,6 +12,9 @@ import android.hardware.SensorEvent;
 import android.hardware.SensorEventListener;
 import android.hardware.SensorManager;
 import android.os.Bundle;
+import android.os.Handler;
+import android.os.HandlerThread;
+import android.os.StrictMode;
 import android.os.SystemClock;
 import android.speech.tts.TextToSpeech;
 import android.view.View;
@@ -64,6 +67,7 @@ public class ShellActivity extends AppCompatActivity implements LiveEngine.Liste
     private String pinnedName = "";
     private final List<String> markers = new ArrayList<>();
     private SensorManager sensors;
+    private HandlerThread sensorThread;
     private float heading = Float.NaN;
     private double scanBestDb = Double.NaN;
     private double scanBestHeading = Double.NaN;
@@ -75,6 +79,7 @@ public class ShellActivity extends AppCompatActivity implements LiveEngine.Liste
 
     @Override protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
+        StrictMode.setThreadPolicy(new StrictMode.ThreadPolicy.Builder().detectAll().penaltyLog().build());
         prefs = getSharedPreferences("ui_v3", MODE_PRIVATE);
         preset = prefs.getString("preset", "Infrasound");
         bodyMode = prefs.getString("bodyMode", "Remove");
@@ -84,7 +89,7 @@ public class ShellActivity extends AppCompatActivity implements LiveEngine.Liste
         build();
         if (ContextCompat.checkSelfPermission(this, Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
             ActivityCompat.requestPermissions(this, new String[]{Manifest.permission.RECORD_AUDIO}, REQ);
-        } else startEngine();
+        }
     }
 
     private void build() {
@@ -139,7 +144,7 @@ public class ShellActivity extends AppCompatActivity implements LiveEngine.Liste
         }
         root.addView(tabs);
         setContentView(root);
-        AppVersion.attach(this);
+        AppVersion.attach(this, false);
         setRequestedOrientation(tableMode ? ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE : ActivityInfo.SCREEN_ORIENTATION_PORTRAIT);
         showTab("Live");
     }
@@ -182,8 +187,14 @@ public class ShellActivity extends AppCompatActivity implements LiveEngine.Liste
         LinearLayout sw = new LinearLayout(this);
         Button spec = Ui.button(this, "Spectrum", true);
         Button water = Ui.button(this, "Waterfall", false);
-        spec.setOnClickListener(v -> spectrum.setWaterfall(false));
-        water.setOnClickListener(v -> spectrum.setWaterfall(true));
+        spec.setOnClickListener(v -> {
+            spectrum.setWaterfall(false);
+            peakDetail.setText("Spectrum view");
+        });
+        water.setOnClickListener(v -> {
+            spectrum.setWaterfall(true);
+            peakDetail.setText("Waterfall view");
+        });
         sw.addView(spec);
         sw.addView(water);
         page.addView(sw);
@@ -199,7 +210,13 @@ public class ShellActivity extends AppCompatActivity implements LiveEngine.Liste
         peakDetail = Ui.text(this, "Tap a peak for frequency, sensors, and confidence.", 13, Ui.MUTED, false);
         chart.addView(peakDetail);
         Button target = Ui.button(this, "Make target", false);
-        target.setOnClickListener(v -> { if (last != null) targetHz = last.peakHz; });
+        target.setOnClickListener(v -> {
+            if (last == null || Double.isNaN(last.peakHz)) peakDetail.setText("No live peak yet.");
+            else {
+                targetHz = last.peakHz;
+                peakDetail.setText(String.format(Locale.US, "Target %.2f Hz", targetHz));
+            }
+        });
         chart.addView(target);
         page.addView(chart);
         LinearLayout body = Ui.card(this);
@@ -344,7 +361,10 @@ public class ShellActivity extends AppCompatActivity implements LiveEngine.Liste
         });
         page.addView(walk);
         Button turn = Ui.button(this, "Turn to check the cone", false);
-        turn.setOnClickListener(v -> startTurnCheck());
+        turn.setOnClickListener(v -> {
+            startTurnCheck();
+            if (finderReadout != null) finderReadout.setText(finderText() + "\nTurn check started.");
+        });
         page.addView(turn);
         scroll.addView(page);
         speak("Turn slowly. Keep the phone flat.");
@@ -431,7 +451,13 @@ public class ShellActivity extends AppCompatActivity implements LiveEngine.Liste
             page.addView(Ui.text(this, "Tap the map to place the next phone. Manual placement works without GPS.", 12, Ui.MUTED, false));
         }
         Button place = Ui.button(this, "Place next phone here", true);
-        place.setOnClickListener(v -> meshStatus.setText(accuracyGain(phones)));
+        place.setOnClickListener(v -> {
+            java.util.List<PhoneStore.Phone> now = PhoneStore.load(this);
+            now.add(PhoneStore.nextSpot(now));
+            PhoneStore.save(this, now);
+            meshStatus.setText(accuracyGain(now));
+            showTab("Map");
+        });
         page.addView(place);
         page.addView(Ui.text(this, accuracyGain(phones), 12, Ui.DIM, false));
         return page;
@@ -557,6 +583,7 @@ public class ShellActivity extends AppCompatActivity implements LiveEngine.Liste
             b.setOnClickListener(v -> {
                 prefs.edit().putString("weighting", name).apply();
                 if (engine != null) engine.setWeighting(name);
+                meshStatus.setText("Weighting " + name);
                 showTab("Settings");
             });
             wBtns.addView(b);
@@ -572,8 +599,8 @@ public class ShellActivity extends AppCompatActivity implements LiveEngine.Liste
         LinearLayout unitBtns = new LinearLayout(this);
         Button ft = Ui.button(this, "ft", "ft".equals(prefs.getString("units", "m")));
         Button m = Ui.button(this, "m", !"ft".equals(prefs.getString("units", "m")));
-        ft.setOnClickListener(v -> { prefs.edit().putString("units", "ft").apply(); showTab("Settings"); });
-        m.setOnClickListener(v -> { prefs.edit().putString("units", "m").apply(); showTab("Settings"); });
+        ft.setOnClickListener(v -> { prefs.edit().putString("units", "ft").apply(); meshStatus.setText("Units ft"); showTab("Settings"); });
+        m.setOnClickListener(v -> { prefs.edit().putString("units", "m").apply(); meshStatus.setText("Units m"); showTab("Settings"); });
         unitBtns.addView(ft);
         unitBtns.addView(m);
         units.addView(unitBtns);
@@ -589,8 +616,11 @@ public class ShellActivity extends AppCompatActivity implements LiveEngine.Liste
         name.setTextColor(Ui.TEXT);
         server.addView(name);
         Button save = Ui.button(this, "Save name", false);
-        save.setOnClickListener(v -> PreferenceManager.getDefaultSharedPreferences(this).edit()
-                .putString("homeServerName", name.getText().toString().trim()).apply());
+        save.setOnClickListener(v -> {
+            PreferenceManager.getDefaultSharedPreferences(this).edit()
+                    .putString("homeServerName", name.getText().toString().trim()).apply();
+            meshStatus.setText("Home server name saved");
+        });
         server.addView(save);
         page.addView(server);
         LinearLayout ver = Ui.card(this);
@@ -653,9 +683,12 @@ public class ShellActivity extends AppCompatActivity implements LiveEngine.Liste
         engine.setWeighting(prefs.getString("weighting", "Auto"));
         engine.start();
         sensors = (SensorManager) getSystemService(SENSOR_SERVICE);
+        sensorThread = new HandlerThread("shell-sensors");
+        sensorThread.start();
+        Handler sensorHandler = new Handler(sensorThread.getLooper());
         if (sensors != null) {
             Sensor rot = sensors.getDefaultSensor(Sensor.TYPE_ROTATION_VECTOR);
-            if (rot != null) sensors.registerListener(this, rot, SensorManager.SENSOR_DELAY_GAME);
+            if (rot != null) sensors.registerListener(this, rot, SensorManager.SENSOR_DELAY_GAME, sensorHandler);
         }
     }
 
@@ -666,7 +699,7 @@ public class ShellActivity extends AppCompatActivity implements LiveEngine.Liste
         SensorManager.getRotationMatrixFromVector(rot, event.values);
         SensorManager.getOrientation(rot, orient);
         heading = (float) FinderMath.wrap(Math.toDegrees(orient[0]));
-        finishTurnCheck();
+        runOnUiThread(this::finishTurnCheck);
     }
 
     @Override public void onAccuracyChanged(Sensor sensor, int accuracy) {}
@@ -674,6 +707,13 @@ public class ShellActivity extends AppCompatActivity implements LiveEngine.Liste
     @Override public void onRequestPermissionsResult(int requestCode, String[] permissions, int[] grantResults) {
         super.onRequestPermissionsResult(requestCode, permissions, grantResults);
         if (grantResults.length > 0 && grantResults[0] == PackageManager.PERMISSION_GRANTED) startEngine();
+    }
+
+    @Override protected void onResume() {
+        super.onResume();
+        if (ContextCompat.checkSelfPermission(this, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) {
+            if (engine == null || !engine.isRunning()) startEngine();
+        }
     }
 
     private void applyPreset() {
@@ -687,6 +727,7 @@ public class ShellActivity extends AppCompatActivity implements LiveEngine.Liste
     private void setTable(boolean on) {
         tableMode = on;
         prefs.edit().putBoolean("tableMode", on).apply();
+        meshStatus.setText(on ? "Table mode" : "Handheld mode");
         setRequestedOrientation(on ? ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE : ActivityInfo.SCREEN_ORIENTATION_PORTRAIT);
         showTab("Live");
     }
@@ -735,6 +776,7 @@ public class ShellActivity extends AppCompatActivity implements LiveEngine.Liste
         b.setOnClickListener(v -> {
             preset = name;
             prefs.edit().putString("preset", name).apply();
+            meshStatus.setText("Preset " + name);
             showTab("Live");
         });
         return b;
@@ -745,6 +787,7 @@ public class ShellActivity extends AppCompatActivity implements LiveEngine.Liste
         b.setOnClickListener(v -> {
             bodyMode = mode;
             prefs.edit().putString("bodyMode", mode).apply();
+            meshStatus.setText("Body filter " + mode);
             showTab("Live");
         });
         return b;
@@ -807,9 +850,18 @@ public class ShellActivity extends AppCompatActivity implements LiveEngine.Liste
         }
     }
 
+    @Override protected void onPause() {
+        if (engine != null) engine.stop();
+        if (sensors != null) sensors.unregisterListener(this);
+        if (sensorThread != null) sensorThread.quitSafely();
+        sensorThread = null;
+        super.onPause();
+    }
+
     @Override protected void onDestroy() {
         if (engine != null) engine.stop();
         if (sensors != null) sensors.unregisterListener(this);
+        if (sensorThread != null) sensorThread.quitSafely();
         if (tts != null) tts.shutdown();
         super.onDestroy();
     }

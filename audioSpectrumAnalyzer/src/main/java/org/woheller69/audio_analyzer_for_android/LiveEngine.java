@@ -11,6 +11,7 @@ import android.media.AudioRecord;
 import android.media.MediaRecorder;
 import android.os.Build;
 import android.os.Handler;
+import android.os.HandlerThread;
 import android.os.Looper;
 
 import java.util.ArrayList;
@@ -44,6 +45,7 @@ public final class LiveEngine implements SensorEventListener {
     private volatile boolean running;
     private Thread thread;
     private SensorManager sensors;
+    private HandlerThread sensorThread;
     private volatile float accelMag = 9.8f;
     private volatile float accelBase = 9.8f;
     private volatile int baroCount;
@@ -66,11 +68,14 @@ public final class LiveEngine implements SensorEventListener {
         if (running) return;
         running = true;
         sensors = (SensorManager) context.getSystemService(Context.SENSOR_SERVICE);
+        sensorThread = new HandlerThread("live-sensors");
+        sensorThread.start();
+        Handler sensorHandler = new Handler(sensorThread.getLooper());
         if (sensors != null) {
             Sensor a = sensors.getDefaultSensor(Sensor.TYPE_ACCELEROMETER);
             Sensor p = sensors.getDefaultSensor(Sensor.TYPE_PRESSURE);
-            if (a != null) sensors.registerListener(this, a, SensorManager.SENSOR_DELAY_GAME);
-            if (p != null) sensors.registerListener(this, p, SensorManager.SENSOR_DELAY_FASTEST);
+            if (a != null) sensors.registerListener(this, a, SensorManager.SENSOR_DELAY_GAME, sensorHandler);
+            if (p != null) sensors.registerListener(this, p, SensorManager.SENSOR_DELAY_GAME, sensorHandler);
         }
         thread = new Thread(this::loop, "live-engine");
         thread.start();
@@ -79,7 +84,13 @@ public final class LiveEngine implements SensorEventListener {
     public void stop() {
         running = false;
         if (sensors != null) sensors.unregisterListener(this);
+        if (sensorThread != null) sensorThread.quitSafely();
+        sensorThread = null;
         if (thread != null) thread.interrupt();
+    }
+
+    public boolean isRunning() {
+        return running;
     }
 
     private void loop() {

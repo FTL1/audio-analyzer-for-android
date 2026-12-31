@@ -43,7 +43,12 @@ public final class AppVersion {
     }
 
     public static void attach(Activity activity) {
+        attach(activity, true);
+    }
+
+    public static void attach(Activity activity, boolean overlay) {
         fitSystemBars(activity);
+        if (!overlay) return;
         ViewGroup content = activity.findViewById(android.R.id.content);
         if (content == null) return;
         TextView badge = new TextView(activity);
@@ -53,14 +58,15 @@ public final class AppVersion {
         badge.setBackgroundColor(0xCC000000);
         badge.setPadding(16, 6, 16, 6);
         badge.setGravity(Gravity.CENTER_HORIZONTAL);
+        badge.setClickable(false);
+        badge.setFocusable(false);
         FrameLayout.LayoutParams lp = new FrameLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.BOTTOM);
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.TOP);
         content.addView(badge, lp);
-        ViewCompat.setOnApplyWindowInsetsListener(badge, (v, insets) -> {
-            Insets bars = insets.getInsets(WindowInsetsCompat.Type.systemBars());
-            v.setPadding(16, 6, 16, 6 + bars.bottom);
-            return insets;
-        });
-        ViewCompat.requestApplyInsets(badge);
+        badge.post(() -> content.setPadding(
+                content.getPaddingLeft(),
+                content.getPaddingTop() + badge.getHeight(),
+                content.getPaddingRight(),
+                content.getPaddingBottom()));
     }
 }

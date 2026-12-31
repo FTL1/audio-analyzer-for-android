@@ -64,6 +64,7 @@ public class MicProbeService extends Service implements SensorEventListener {
 
     private ProbeCue cue;
     private SensorManager sensors;
+    private android.os.HandlerThread sensorThread;
     private volatile float accelPeak;
     private volatile float accelBase = 9.8f;
     private volatile float accelZ;
@@ -550,11 +551,15 @@ public class MicProbeService extends Service implements SensorEventListener {
         sensors = (SensorManager) getSystemService(SENSOR_SERVICE);
         if (sensors == null) return;
         Sensor a = sensors.getDefaultSensor(Sensor.TYPE_ACCELEROMETER);
-        if (a != null) sensors.registerListener(this, a, SensorManager.SENSOR_DELAY_GAME);
+        sensorThread = new android.os.HandlerThread("probe-accel");
+        sensorThread.start();
+        if (a != null) sensors.registerListener(this, a, SensorManager.SENSOR_DELAY_GAME, new android.os.Handler(sensorThread.getLooper()));
     }
 
     private void stopAccel() {
         if (sensors != null) sensors.unregisterListener(this);
+        if (sensorThread != null) sensorThread.quitSafely();
+        sensorThread = null;
     }
 
     @Override

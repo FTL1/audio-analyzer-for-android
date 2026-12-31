@@ -20,7 +20,7 @@ public class GuidedCalActivity extends AppCompatActivity implements SensorEventL
     private TextView title;
     private TextView live;
     private EditText entry;
-    private SensorManager sensors;
+    private final SensorHub hub = new SensorHub();
     private float accelMag = Float.NaN;
     private float gyroZ;
     private double gyroTurn;
@@ -80,30 +80,25 @@ public class GuidedCalActivity extends AppCompatActivity implements SensorEventL
 
     @Override protected void onResume() {
         super.onResume();
-        sensors = (SensorManager) getSystemService(SENSOR_SERVICE);
-        if (sensors == null) return;
-        Sensor a = sensors.getDefaultSensor(Sensor.TYPE_ACCELEROMETER);
-        Sensor g = sensors.getDefaultSensor(Sensor.TYPE_GYROSCOPE);
-        if (a != null) sensors.registerListener(this, a, SensorManager.SENSOR_DELAY_GAME);
-        if (g != null) sensors.registerListener(this, g, SensorManager.SENSOR_DELAY_GAME);
+        hub.start(this, this, Sensor.TYPE_ACCELEROMETER, Sensor.TYPE_GYROSCOPE);
     }
 
     @Override protected void onPause() {
-        if (sensors != null) sensors.unregisterListener(this);
+        hub.stop();
         super.onPause();
     }
 
     @Override public void onSensorChanged(SensorEvent event) {
         if (event.sensor.getType() == Sensor.TYPE_ACCELEROMETER) {
             accelMag = (float) Math.sqrt(event.values[0] * event.values[0] + event.values[1] * event.values[1] + event.values[2] * event.values[2]);
-            if (step == 7) live.setText(String.format(Locale.US, "%.3f m/s2", accelMag));
+            if (step == 7) runOnUiThread(() -> live.setText(String.format(Locale.US, "%.3f m/s2", accelMag)));
         } else if (event.sensor.getType() == Sensor.TYPE_GYROSCOPE) {
             gyroZ = event.values[2];
             if (lastGyroNs > 0) gyroTurn += Math.toDegrees(gyroZ * (event.timestamp - lastGyroNs) * 1e-9);
             lastGyroNs = event.timestamp;
-            if (step == 8) live.setText(String.format(Locale.US, "%.1f deg", gyroTurn));
+            if (step == 8) runOnUiThread(() -> live.setText(String.format(Locale.US, "%.1f deg", gyroTurn)));
         }
-        if (step == 5 || step == 6) live.setText("Enter the meter reading. Live mic level stays on Live.");
+        if (step == 5 || step == 6) runOnUiThread(() -> live.setText("Enter the meter reading. Live mic level stays on Live."));
     }
 
     @Override public void onAccuracyChanged(Sensor sensor, int accuracy) {}
