@@ -28,5 +28,5 @@ NumPy                             2.2.1                           BSD-3-Clause
 
 Syncthing was not adopted. The existing store-and-forward queue already does resumable local transfer, and Syncthing would add a separate sync daemon.
 FSensor v2.2 provides complementary and Kalman fusion. Madgwick/EKF are in FSensor 3.x, which is a Kotlin Multiplatform release and was not used with this Java/minSdk 14 app.
-Current infrapy master requires Python >= 3.14. The server pins infrapy v0.3.4, which imports on Python 3.12.
+Current infrapy master requires Python >= 3.14. The server pins infrapy v0.3.4, which imports on Python 3.12. CI installs that tag with --no-deps because infrapy's cx_Oracle dependency does not build on this Python.
 rtklib-py computes PPK only from RINEX. Phone GNSS CSV is not RINEX, so the hook reports needs-rinex until those files are supplied.

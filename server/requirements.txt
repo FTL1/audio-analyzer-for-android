@@ -16,4 +16,3 @@ numba
 pyproj
 scikit-learn
 pathos
-infrapy @ git+https://github.com/LANL-Seismoacoustics/infrapy.git@v0.3.4
