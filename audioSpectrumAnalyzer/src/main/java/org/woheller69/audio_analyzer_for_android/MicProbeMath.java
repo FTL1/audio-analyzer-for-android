@@ -64,4 +64,39 @@ public final class MicProbeMath {
     public static double pathMm(double delaySec) {
         return delaySec * SPEED_M_S * 1000.0;
     }
+
+    /** Frame index of a clap, or -1 if none stands out from the background. */
+    public static int findClapFrame(short[] interleaved, int channels, int sampleRate) {
+        int ch = Math.max(1, channels);
+        int frames = interleaved.length / ch;
+        int win = Math.max(32, sampleRate / 100);
+        int n = frames / win;
+        if (n < 4) return -1;
+        double[] energy = new double[n];
+        for (int i = 0; i < n; i++) {
+            double peak = 0;
+            for (int c = 0; c < ch; c++) {
+                peak = Math.max(peak, rms(interleaved, c + i * win * ch, ch, win));
+            }
+            energy[i] = peak;
+        }
+        double[] sorted = energy.clone();
+        java.util.Arrays.sort(sorted);
+        double median = sorted[n / 2];
+        int best = 0;
+        for (int i = 1; i < n; i++) if (energy[i] > energy[best]) best = i;
+        if (energy[best] < Math.max(800, median * 6)) return -1;
+        return best * win;
+    }
+
+    public static short[] windowAround(short[] interleaved, int channels, int center, int sampleRate) {
+        int ch = Math.max(1, channels);
+        int frames = interleaved.length / ch;
+        int half = Math.max(256, sampleRate / 20);
+        int start = Math.max(0, center - half);
+        int end = Math.min(frames, center + half);
+        short[] out = new short[(end - start) * ch];
+        System.arraycopy(interleaved, start * ch, out, 0, out.length);
+        return out;
+    }
 }

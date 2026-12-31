@@ -75,8 +75,17 @@ public final class MicChannelProbe {
         return sb.toString();
     }
 
+    public interface Progress {
+        void onAttempt(int index, int total, String name);
+    }
+
     @SuppressLint("MissingPermission")
     public static List<Attempt> runAttempts() {
+        return runAttempts(null);
+    }
+
+    @SuppressLint("MissingPermission")
+    public static List<Attempt> runAttempts(Progress progress) {
         List<Attempt> out = new ArrayList<>();
         int[] sources = {
                 MediaRecorder.AudioSource.MIC,
@@ -96,13 +105,20 @@ public final class MicChannelProbe {
                 AudioFormat.CHANNEL_IN_STEREO
         };
         int[] indexMasks = {0x1, 0x3, 0x7, 0xF};
+        int total = sources.length * (posMasks.length + 1 + (Build.VERSION.SDK_INT >= 23 ? indexMasks.length : 0));
+        int index = 0;
         for (int src : sources) {
             for (int mask : posMasks) {
+                if (progress != null) progress.onAttempt(++index, total, sourceName(src) + " position 0x" + Integer.toHexString(mask));
                 out.add(tryPosition(src, mask));
             }
+            if (progress != null) progress.onAttempt(++index, total, sourceName(src) + " front-back");
             out.add(tryFrontBack(src));
             if (Build.VERSION.SDK_INT >= 23) {
-                for (int mask : indexMasks) out.add(tryIndex(src, mask));
+                for (int mask : indexMasks) {
+                    if (progress != null) progress.onAttempt(++index, total, sourceName(src) + " index 0x" + Integer.toHexString(mask));
+                    out.add(tryIndex(src, mask));
+                }
             }
         }
         return out;

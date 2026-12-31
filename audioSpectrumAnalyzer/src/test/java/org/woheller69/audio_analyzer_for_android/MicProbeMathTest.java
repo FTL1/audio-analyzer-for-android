@@ -39,4 +39,19 @@ public class MicProbeMathTest {
         double rms = MicProbeMath.rms(x, 0, 2, 100);
         assertTrue(MicProbeMath.looksDuplicated(corr, rms, rms));
     }
+
+    @Test
+    public void clapDetectorFindsSyntheticImpulse() {
+        int fs = 48000;
+        int frames = fs;
+        short[] x = new short[frames];
+        int at = fs / 2;
+        for (int i = 0; i < 40; i++) x[at + i] = (short) (12000 * Math.sin(i));
+        int found = MicProbeMath.findClapFrame(x, 1, fs);
+        System.out.printf("clap found at frame %d, expected near %d%n", found, at);
+        assertTrue(found >= 0);
+        assertTrue(Math.abs(found - at) < fs / 50);
+        short[] quiet = new short[frames];
+        assertEquals(-1, MicProbeMath.findClapFrame(quiet, 1, fs));
+    }
 }
