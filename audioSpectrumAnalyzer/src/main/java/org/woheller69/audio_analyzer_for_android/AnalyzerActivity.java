@@ -82,6 +82,7 @@ public class AnalyzerActivity extends AppCompatActivity
     volatile String[] fusionOverlayLabels;
     volatile String fusionSummary = "";
     volatile String fusionFamiliesText = "";
+    volatile ConfidenceMath.Zone[] fusionZones;
 
     double dtRMS = 0;
     double dtRMSFromFT = 0;
@@ -319,6 +320,11 @@ public class AnalyzerActivity extends AppCompatActivity
         } else if (itemId == R.id.menu_harmonics) {
             showHarmonicFamilies();
             return true;
+        } else if (itemId == R.id.menu_sensors) {
+            Intent st = new Intent(this, SensorsStatusActivity.class);
+            st.putExtra("live", analyzerParam == null ? null : analyzerParam.liveSensorStatus);
+            startActivity(st);
+            return true;
         } else {
             return super.onOptionsItemSelected(item);
         }
@@ -459,6 +465,33 @@ public class AnalyzerActivity extends AppCompatActivity
         analyzerParam.fusionChannels[7] = sharedPref.getBoolean("fusionGz", true);
         analyzerParam.fusionChannels[8] = sharedPref.getBoolean("fusionGmag", false);
         analyzerParam.fusionChannels[9] = sharedPref.getBoolean("fusionBaro", true);
+        analyzerParam.fusionChannels[10] = sharedPref.getBoolean("fusionMx", false);
+        analyzerParam.fusionChannels[11] = sharedPref.getBoolean("fusionMy", false);
+        analyzerParam.fusionChannels[12] = sharedPref.getBoolean("fusionMz", false);
+        analyzerParam.fusionChannels[13] = sharedPref.getBoolean("fusionMmag", false);
+        analyzerParam.fusionChannels[14] = sharedPref.getBoolean("fusionUax", false);
+        analyzerParam.fusionChannels[15] = sharedPref.getBoolean("fusionUay", false);
+        analyzerParam.fusionChannels[16] = sharedPref.getBoolean("fusionUaz", false);
+        analyzerParam.fusionChannels[17] = sharedPref.getBoolean("fusionUamag", false);
+        analyzerParam.fusionChannels[18] = sharedPref.getBoolean("fusionUgx", false);
+        analyzerParam.fusionChannels[19] = sharedPref.getBoolean("fusionUgy", false);
+        analyzerParam.fusionChannels[20] = sharedPref.getBoolean("fusionUgz", false);
+        analyzerParam.fusionChannels[21] = sharedPref.getBoolean("fusionUgmag", false);
+        analyzerParam.fusionChannels[22] = sharedPref.getBoolean("fusionTemp", false);
+        analyzerParam.fusionChannels[23] = sharedPref.getBoolean("fusionLight", false);
+        analyzerParam.fusionChannels[24] = sharedPref.getBoolean("fusionMicR", false);
+        analyzerParam.fusionChannels[25] = sharedPref.getBoolean("fusionMicDiff", false);
+        analyzerParam.fusionChannels[26] = sharedPref.getBoolean("fusionCamera", false);
+        analyzerParam.fusionChannels[27] = false; // Shake UDP is stubbed
+        analyzerParam.fusionTempCompensate = sharedPref.getBoolean("fusionTempCompensate", false);
+        analyzerParam.fusionUsbMic = sharedPref.getBoolean("fusionUsbMic", false);
+        analyzerParam.fusionCamera = sharedPref.getBoolean("fusionCamera", false);
+        analyzerParam.fusionShake = sharedPref.getBoolean("fusionShake", false);
+        try {
+            analyzerParam.shakePort = Integer.parseInt(sharedPref.getString("shakePort", "8888"));
+        } catch (NumberFormatException e) {
+            analyzerParam.shakePort = 8888;
+        }
         if (analyzerParam.isFusionInput()) {
             analyzerParam.isAWeighting = false;
             analyzerParam.micGainDB = null;
@@ -482,14 +515,25 @@ public class AnalyzerActivity extends AppCompatActivity
             analyzerParam.isAWeighting = false;
             analyzerParam.micGainDB = null;
             analyzerParam.calibName = null;
-            analyzerParam.dbRefLabel = AnalyzerParameters.INPUT_GYROSCOPE.equals(analyzerParam.inputSource)
-                    ? "dB re 1 rad/s"
-                    : AnalyzerParameters.INPUT_BAROMETER.equals(analyzerParam.inputSource)
-                    ? "dB re 1 Pa" : "dB re 1 m/s^2";
-            analyzerParam.sensorUnit = AnalyzerParameters.INPUT_GYROSCOPE.equals(analyzerParam.inputSource)
-                    ? "rad/s"
-                    : AnalyzerParameters.INPUT_BAROMETER.equals(analyzerParam.inputSource)
-                    ? "Pa" : "m/s^2";
+            if (AnalyzerParameters.INPUT_GYROSCOPE.equals(analyzerParam.inputSource)) {
+                analyzerParam.dbRefLabel = "dB re 1 rad/s";
+                analyzerParam.sensorUnit = "rad/s";
+            } else if (AnalyzerParameters.INPUT_BAROMETER.equals(analyzerParam.inputSource)) {
+                analyzerParam.dbRefLabel = "dB re 1 Pa";
+                analyzerParam.sensorUnit = "Pa";
+            } else if (AnalyzerParameters.INPUT_MAGNETOMETER.equals(analyzerParam.inputSource)) {
+                analyzerParam.dbRefLabel = "dB re 1 uT";
+                analyzerParam.sensorUnit = "uT";
+            } else if (AnalyzerParameters.INPUT_LIGHT.equals(analyzerParam.inputSource)) {
+                analyzerParam.dbRefLabel = "dB re 1 lux";
+                analyzerParam.sensorUnit = "lux";
+            } else if (AnalyzerParameters.INPUT_TEMPERATURE.equals(analyzerParam.inputSource)) {
+                analyzerParam.dbRefLabel = "dB re 1 C";
+                analyzerParam.sensorUnit = "C";
+            } else {
+                analyzerParam.dbRefLabel = "dB re 1 m/s^2";
+                analyzerParam.sensorUnit = "m/s^2";
+            }
             if (lastAppliedInputSource == null || !lastAppliedInputSource.equals(analyzerParam.inputSource)) {
                 double guess = AnalyzerParameters.INPUT_BAROMETER.equals(analyzerParam.inputSource) ? 25.0 : 400.0;
                 analyzerParam.fftLen = AnalyzerParameters.recommendFftLen(guess);
@@ -938,6 +982,11 @@ public class AnalyzerActivity extends AppCompatActivity
     private boolean checkAndRequestPermissions() {
         if (analyzerParam != null && analyzerParam.isSensorInput()) {
             return true;
+        }
+        if (analyzerParam != null && analyzerParam.isFusionInput() && analyzerParam.fusionCamera
+                && ContextCompat.checkSelfPermission(this, Manifest.permission.CAMERA) != PackageManager.PERMISSION_GRANTED) {
+            ActivityCompat.requestPermissions(this, new String[]{Manifest.permission.CAMERA}, 3);
+            return false;
         }
         if (analyzerParam != null && analyzerParam.isFusionInput() && !analyzerParam.needsMicrophone()) {
             return true;

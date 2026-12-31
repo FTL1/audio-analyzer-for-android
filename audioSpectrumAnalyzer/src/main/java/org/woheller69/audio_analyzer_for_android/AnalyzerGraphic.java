@@ -374,9 +374,11 @@ public class AnalyzerGraphic extends View {
                 spectrumPlot.addCalibCurve(analyzerParamCache.micGainDB, null, analyzerParamCache.calibName);
             }
             spectrumPlot.drawSpectrumPlot(c, savedDBSpectrum);
-            if (analyzerParamCache != null && analyzerParamCache.isFusionInput()
-                    && "overlay".equals(analyzerParamCache.fusionView)) {
-                drawFusionOverlay(c);
+            if (analyzerParamCache != null && analyzerParamCache.isFusionInput()) {
+                drawZoneBands(c);
+                if ("overlay".equals(analyzerParamCache.fusionView)) {
+                    drawFusionOverlay(c);
+                }
             }
         } else {
             spectrogramPlot.drawSpectrogramPlot(c);
@@ -407,6 +409,20 @@ public class AnalyzerGraphic extends View {
             0xFF3AB3E2, 0xFFFF7043, 0xFF66BB6A, 0xFFFFEE58, 0xFFAB47BC,
             0xFF26C6DA, 0xFFEF5350, 0xFF9CCC65, 0xFFFFCA28, 0xFF8D6E63
     };
+
+    private void drawZoneBands(Canvas c) {
+        if (!(getContext() instanceof AnalyzerActivity)) return;
+        ConfidenceMath.Zone[] zones = ((AnalyzerActivity) getContext()).fusionZones;
+        if (zones == null) return;
+        android.graphics.Paint p = new android.graphics.Paint();
+        int[] colors = {0x2233AAFF, 0x2233FF88, 0x22FFCC33, 0x22FF6688};
+        for (int i = 0; i < zones.length; i++) {
+            p.setColor(colors[i % colors.length]);
+            float x0 = (float) spectrumPlot.axisX.pixelFromV(zones[i].f0);
+            float x1 = (float) spectrumPlot.axisX.pixelFromV(zones[i].f1);
+            c.drawRect(Math.min(x0, x1), 0, Math.max(x0, x1), canvasHeight, p);
+        }
+    }
 
     private void drawFusionOverlay(Canvas c) {
         if (!(getContext() instanceof AnalyzerActivity)) return;

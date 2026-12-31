@@ -58,6 +58,14 @@ This personal fork keeps the original microphone analyser and adds three extra i
 6. FFT length is lengthened automatically so sub-1 Hz to 10 Hz bins can be resolved when the sample rate allows. You can still change FFT LEN, overlap, averaging, 1D/2D, and log/linear axis.
 7. **Rec** in a sensor mode writes CSV of raw timestamped samples under the app documents directory (path is shown in a toast). Microphone mode still writes WAV.
 
+### Extra sensors and confidence
+
+Fusion can also enable magnetometer (µT, detrended), uncalibrated accelerometer/gyroscope, temperature (ambient, or battery temperature labelled as a proxy), light (lux; the UI says if the sensor is too slow for 100/120 Hz flicker), stereo mic channels and L-R difference, optional camera vibration (CAMERA permission only when enabled, off by default), and USB audio input when a USB device is attached. Raspberry Shake UDP ingest is stubbed with a TODO. Multi-phone sync is on hold.
+
+Menu → Sensors status lists every sensor from `getSensorList` with vendor, max rate, resolution and range, plus live fusion rates, jitter and Nyquist when fusion has run.
+
+Frequency zones are shaded from measured rates. Harmonic families show a high/medium/low confidence badge and an estimated frequency uncertainty. Magnetometer and light can tag mains and flicker; those tags remain heuristics.
+
 ### Fusion mode
 
 1. Preferences → Input source → **Fusion (multi-sensor)**. Enable the channels to record. Defaults: mic, accel Z, gyro Z, barometer.

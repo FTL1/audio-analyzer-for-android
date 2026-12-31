@@ -66,6 +66,10 @@ public final class FusionMath {
         public double meanCoherence;
         public double[] relativeAmpDb;
         public String artefactFlag; // TBD heuristic, never certainty
+        public double confidence;
+        public String badge = "";
+        public double uncertaintyHz;
+        public String zone = "";
     }
 
     public static int nextPow2(int n) {
@@ -418,7 +422,9 @@ public final class FusionMath {
 
     public static String formatFamily(HarmonicFamily fam, String[] channelNames) {
         StringBuilder sb = new StringBuilder();
-        sb.append(String.format(Locale.US, "f0=%.2f Hz  coh=%.2f  harm=", fam.fundamentalHz, fam.meanCoherence));
+        sb.append(String.format(Locale.US, "f0=%.2f Hz  %s  conf=%.2f  ±%.3f Hz  zone=%s  coh=%.2f  harm=",
+                fam.fundamentalHz, fam.badge == null ? "" : fam.badge, fam.confidence, fam.uncertaintyHz,
+                fam.zone == null ? "" : fam.zone, fam.meanCoherence));
         for (int i = 0; i < fam.harmonicsHz.length; i++) {
             if (i > 0) sb.append(',');
             sb.append(String.format(Locale.US, "%.2f", fam.harmonicsHz[i]));

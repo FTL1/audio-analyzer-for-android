@@ -466,13 +466,16 @@ class SamplingLoop extends Thread {
                 ? analyzerParam.fusionChannels : AnalyzerParameters.defaultFusionChannels();
         final FusionCsvWriter csv = new FusionCsvWriter(activity);
         final boolean save = activity.bSaveWav;
+        if (analyzerParam.fusionShake) {
+            activity.analyzerViews.notifyToast(RaspberryShakeInput.TODO);
+        }
         fusionCapture = new MultiChannelCapture(activity, enabled, analyzerParam.accelGravityMode,
                 new MultiChannelCapture.RawListener() {
                     @Override
                     public void onAlignedSample(long elapsedNs, double[] values) {
                         if (save) csv.push(elapsedNs, values);
                     }
-                });
+                }, analyzerParam.fusionTempCompensate, analyzerParam.fusionUsbMic, analyzerParam.fusionCamera);
         if (save) csv.start();
         if (!fusionCapture.start()) {
             activity.analyzerViews.notifyToast(fusionCapture.getFailReason());
@@ -548,6 +551,51 @@ class SamplingLoop extends Thread {
             double[] fused = FusionMath.fusedScoreDb(channelDb, coh);
             java.util.List<FusionMath.Peak> peaks = FusionMath.pickPeaks(fused, first.freqHz, channelDb, coh, 0.5, 6.0);
             java.util.List<FusionMath.HarmonicFamily> families = FusionMath.groupHarmonics(peaks, nActive, 0.04);
+            ConfidenceMath.Rates rates = new ConfidenceMath.Rates();
+            rates.gridHz = fs;
+            rates.fftLen = nfft;
+            double[] chRate = fusionCapture.getChannelRateHz();
+            double[] chJit = fusionCapture.getChannelJitterSec();
+            if (chRate[MultiChannelCapture.CH_BARO] > 0) rates.baroHz = chRate[MultiChannelCapture.CH_BARO];
+            if (chRate[MultiChannelCapture.CH_AZ] > 0) rates.accelHz = chRate[MultiChannelCapture.CH_AZ];
+            if (chRate[MultiChannelCapture.CH_GZ] > 0) rates.gyroHz = chRate[MultiChannelCapture.CH_GZ];
+            if (chRate[MultiChannelCapture.CH_MZ] > 0) rates.magHz = chRate[MultiChannelCapture.CH_MZ];
+            rates.micHz = 16000;
+            double jit = 0;
+            int jn = 0;
+            for (int c = 0; c < chJit.length; c++) {
+                if (enabled[c] && chJit[c] > 0) { jit += chJit[c]; jn++; }
+            }
+            rates.jitterSec = jn > 0 ? jit / jn : 0.001;
+            boolean magOn = enabled[MultiChannelCapture.CH_MZ] || enabled[MultiChannelCapture.CH_MMAG];
+            boolean lightOn = enabled[MultiChannelCapture.CH_LIGHT];
+            for (FusionMath.HarmonicFamily fam : families) {
+                int seeing = 0;
+                for (boolean s : fam.seenBy) if (s) seeing++;
+                boolean magSees = magOn && (nearPeak(channelDb, labels, "mag", fam.fundamentalHz, first.freqHz)
+                        || nearPeak(channelDb, labels, "mag", 50, first.freqHz)
+                        || nearPeak(channelDb, labels, "mag", 60, first.freqHz));
+                boolean lightSees = lightOn && (nearPeak(channelDb, labels, "light", 100, first.freqHz)
+                        || nearPeak(channelDb, labels, "light", 120, first.freqHz));
+                ConfidenceMath.Score sc = ConfidenceMath.score(seeing, fam.meanCoherence, fam.relativeAmpDb.length > 0 ? fam.relativeAmpDb[0] : 0,
+                        fam.fundamentalHz, rates, magSees, lightSees);
+                fam.confidence = sc.confidence;
+                fam.badge = sc.badge;
+                fam.uncertaintyHz = sc.uncertaintyHz;
+                fam.zone = sc.zone;
+                if (sc.artefact != null && sc.artefact.length() > 0) fam.artefactFlag = sc.artefact;
+            }
+            StringBuilder live = new StringBuilder();
+            live.append(fusionCapture.getMicInfo()).append('\n');
+            live.append(fusionCapture.getLightNote()).append('\n');
+            live.append(fusionCapture.getTempNote()).append('\n');
+            for (int c = 0; c < MultiChannelCapture.N_CH; c++) {
+                if (!enabled[c]) continue;
+                live.append(String.format(java.util.Locale.US, "%s  %.1f Hz  jitter %.4f s  Nyquist %.1f Hz\n",
+                        MultiChannelCapture.NAMES[c], chRate[c], chJit[c], chRate[c] / 2.0));
+            }
+            analyzerParam.liveSensorStatus = live.toString();
+            activity.fusionZones = ConfidenceMath.zones(rates);
 
             double[][] overlay = new double[nActive][];
             for (int i = 0; i < nActive; i++) {
@@ -593,6 +641,23 @@ class SamplingLoop extends Thread {
             csv.stop();
             activity.analyzerViews.notifyCSVSaved(csv.getDir());
         }
+    }
+
+    private static boolean nearPeak(double[][] channelDb, String[] labels, String needle, double freq, double[] freqHz) {
+        if (channelDb == null || labels == null || freqHz == null) return false;
+        int bin = 0;
+        double best = Double.MAX_VALUE;
+        for (int i = 0; i < freqHz.length; i++) {
+            double d = Math.abs(freqHz[i] - freq);
+            if (d < best) { best = d; bin = i; }
+        }
+        for (int c = 0; c < labels.length && c < channelDb.length; c++) {
+            if (labels[c] != null && labels[c].contains(needle)) {
+                double[] rel = FusionMath.dbAboveNoiseFloor(channelDb[c]);
+                if (bin < rel.length && rel[bin] >= 6.0) return true;
+            }
+        }
+        return false;
     }
 
     void setAWeighting(boolean isAWeighting) {

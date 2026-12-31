@@ -129,6 +129,9 @@
         <item>Accelerometer</item>
         <item>Gyroscope</item>
         <item>Barometer</item>
+        <item>Magnetometer</item>
+        <item>Light</item>
+        <item>Temperature</item>
         <item>Fusion (multi-sensor)</item>
     </string-array>
     <string-array name="input_source_values" translatable="false">
@@ -136,6 +139,9 @@
         <item>accelerometer</item>
         <item>gyroscope</item>
         <item>barometer</item>
+        <item>magnetometer</item>
+        <item>light</item>
+        <item>temperature</item>
         <item>fusion</item>
     </string-array>
     <string-array name="fusion_channel_names" translatable="false">
@@ -149,6 +155,24 @@
         <item>gyro_z</item>
         <item>gyro_mag</item>
         <item>baro</item>
+        <item>mag_x</item>
+        <item>mag_y</item>
+        <item>mag_z</item>
+        <item>mag_mag</item>
+        <item>accel_uncal_x</item>
+        <item>accel_uncal_y</item>
+        <item>accel_uncal_z</item>
+        <item>accel_uncal_mag</item>
+        <item>gyro_uncal_x</item>
+        <item>gyro_uncal_y</item>
+        <item>gyro_uncal_z</item>
+        <item>gyro_uncal_mag</item>
+        <item>temp</item>
+        <item>light</item>
+        <item>mic_r</item>
+        <item>mic_diff</item>
+        <item>camera</item>
+        <item>shake</item>
     </string-array>
     <string-array name="fusion_cancel_names">
         <item>Least-squares differential</item>

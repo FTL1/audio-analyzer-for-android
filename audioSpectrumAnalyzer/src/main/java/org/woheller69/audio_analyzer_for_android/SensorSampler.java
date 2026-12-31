@@ -38,7 +38,7 @@ class SensorSampler implements SensorEventListener {
     private static final String TAG = "SensorSampler";
     static final int RATE_LIMIT_US_NO_PERMISSION = 5000; // 200 Hz, Android 12+
 
-    enum Kind { ACCELEROMETER, GYROSCOPE, BAROMETER }
+    enum Kind { ACCELEROMETER, GYROSCOPE, BAROMETER, MAGNETOMETER, LIGHT, TEMPERATURE }
 
     interface RawSampleListener {
         void onRawSample(long timestampNs, float v0, float v1, float v2, double selected);
@@ -105,6 +105,19 @@ class SensorSampler implements SensorEventListener {
             case BAROMETER:
                 sensor = sensorManager.getDefaultSensor(Sensor.TYPE_PRESSURE);
                 highPass = true; // remove weather / DC trend
+                break;
+            case MAGNETOMETER:
+                sensor = sensorManager.getDefaultSensor(Sensor.TYPE_MAGNETIC_FIELD_UNCALIBRATED);
+                if (sensor == null) sensor = sensorManager.getDefaultSensor(Sensor.TYPE_MAGNETIC_FIELD);
+                highPass = true;
+                break;
+            case LIGHT:
+                sensor = sensorManager.getDefaultSensor(Sensor.TYPE_LIGHT);
+                highPass = true;
+                break;
+            case TEMPERATURE:
+                sensor = sensorManager.getDefaultSensor(Sensor.TYPE_AMBIENT_TEMPERATURE);
+                highPass = true;
                 break;
             case ACCELEROMETER:
             default:
@@ -302,6 +315,12 @@ class SensorSampler implements SensorEventListener {
                 return "rad/s";
             case BAROMETER:
                 return "Pa";
+            case MAGNETOMETER:
+                return "uT";
+            case LIGHT:
+                return "lux";
+            case TEMPERATURE:
+                return "C";
             case ACCELEROMETER:
             default:
                 return "m/s^2";
@@ -314,6 +333,12 @@ class SensorSampler implements SensorEventListener {
                 return "dB re 1 rad/s";
             case BAROMETER:
                 return "dB re 1 Pa";
+            case MAGNETOMETER:
+                return "dB re 1 uT";
+            case LIGHT:
+                return "dB re 1 lux";
+            case TEMPERATURE:
+                return "dB re 1 C";
             case ACCELEROMETER:
             default:
                 return "dB re 1 m/s^2";
@@ -418,7 +443,7 @@ class SensorSampler implements SensorEventListener {
     }
 
     private double selectChannel(float v0, float v1, float v2) {
-        if (kind == Kind.BAROMETER) {
+        if (kind == Kind.BAROMETER || kind == Kind.LIGHT || kind == Kind.TEMPERATURE) {
             return v0;
         }
         switch (axis) {

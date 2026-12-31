@@ -46,6 +46,9 @@ class AnalyzerParameters {
     static final String INPUT_GYROSCOPE = "gyroscope";
     static final String INPUT_BAROMETER = "barometer";
     static final String INPUT_FUSION = "fusion";
+    static final String INPUT_MAGNETOMETER = "magnetometer";
+    static final String INPUT_LIGHT = "light";
+    static final String INPUT_TEMPERATURE = "temperature";
 
     String inputSource = INPUT_MICROPHONE;
     boolean[] fusionChannels = defaultFusionChannels();
@@ -61,11 +64,20 @@ class AnalyzerParameters {
     String dbRefLabel = "dBFS";
     String sensorName = "";
     boolean rateLimitedTo200Hz = false;
+    boolean fusionTempCompensate = false;
+    boolean fusionUsbMic = false;
+    boolean fusionCamera = false;
+    boolean fusionShake = false;
+    int shakePort = 8888;
+    String liveSensorStatus = "";
 
     boolean isSensorInput() {
         return INPUT_ACCELEROMETER.equals(inputSource)
                 || INPUT_GYROSCOPE.equals(inputSource)
-                || INPUT_BAROMETER.equals(inputSource);
+                || INPUT_BAROMETER.equals(inputSource)
+                || INPUT_MAGNETOMETER.equals(inputSource)
+                || INPUT_LIGHT.equals(inputSource)
+                || INPUT_TEMPERATURE.equals(inputSource);
     }
 
     boolean isFusionInput() {
@@ -75,11 +87,13 @@ class AnalyzerParameters {
     boolean needsMicrophone() {
         if (INPUT_MICROPHONE.equals(inputSource)) return true;
         if (!isFusionInput() || fusionChannels == null) return false;
-        return fusionChannels.length > 0 && fusionChannels[0];
+        return fusionChannels.length > 0 && (fusionChannels[0]
+                || (fusionChannels.length > 24 && fusionChannels[24])
+                || (fusionChannels.length > 25 && fusionChannels[25]));
     }
 
     static boolean[] defaultFusionChannels() {
-        boolean[] e = new boolean[10];
+        boolean[] e = new boolean[MultiChannelCapture.N_CH];
         e[0] = true;  // mic
         e[3] = true;  // accel z
         e[7] = true;  // gyro z
@@ -97,6 +111,9 @@ class AnalyzerParameters {
     SensorSampler.Kind sensorKind() {
         if (INPUT_GYROSCOPE.equals(inputSource)) return SensorSampler.Kind.GYROSCOPE;
         if (INPUT_BAROMETER.equals(inputSource)) return SensorSampler.Kind.BAROMETER;
+        if (INPUT_MAGNETOMETER.equals(inputSource)) return SensorSampler.Kind.MAGNETOMETER;
+        if (INPUT_LIGHT.equals(inputSource)) return SensorSampler.Kind.LIGHT;
+        if (INPUT_TEMPERATURE.equals(inputSource)) return SensorSampler.Kind.TEMPERATURE;
         return SensorSampler.Kind.ACCELEROMETER;
     }
 

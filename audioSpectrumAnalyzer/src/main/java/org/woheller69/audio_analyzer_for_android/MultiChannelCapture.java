@@ -56,15 +56,41 @@ class MultiChannelCapture implements SensorEventListener {
     static final int CH_GZ = 7;
     static final int CH_GMAG = 8;
     static final int CH_BARO = 9;
-    static final int N_CH = 10;
+    static final int CH_MX = 10;
+    static final int CH_MY = 11;
+    static final int CH_MZ = 12;
+    static final int CH_MMAG = 13;
+    static final int CH_UAX = 14;
+    static final int CH_UAY = 15;
+    static final int CH_UAZ = 16;
+    static final int CH_UAMAG = 17;
+    static final int CH_UGX = 18;
+    static final int CH_UGY = 19;
+    static final int CH_UGZ = 20;
+    static final int CH_UGMAG = 21;
+    static final int CH_TEMP = 22;
+    static final int CH_LIGHT = 23;
+    static final int CH_MIC_R = 24;
+    static final int CH_MIC_DIFF = 25;
+    static final int CH_CAMERA = 26;
+    static final int CH_SHAKE = 27;
+    static final int N_CH = 28;
 
     static final String[] NAMES = {
             "mic", "accel_x", "accel_y", "accel_z", "accel_mag",
-            "gyro_x", "gyro_y", "gyro_z", "gyro_mag", "baro"
+            "gyro_x", "gyro_y", "gyro_z", "gyro_mag", "baro",
+            "mag_x", "mag_y", "mag_z", "mag_mag",
+            "accel_uncal_x", "accel_uncal_y", "accel_uncal_z", "accel_uncal_mag",
+            "gyro_uncal_x", "gyro_uncal_y", "gyro_uncal_z", "gyro_uncal_mag",
+            "temp", "light", "mic_r", "mic_diff", "camera", "shake"
     };
     static final String[] UNITS = {
             "FS", "m/s^2", "m/s^2", "m/s^2", "m/s^2",
-            "rad/s", "rad/s", "rad/s", "rad/s", "Pa"
+            "rad/s", "rad/s", "rad/s", "rad/s", "Pa",
+            "uT", "uT", "uT", "uT",
+            "m/s^2", "m/s^2", "m/s^2", "m/s^2",
+            "rad/s", "rad/s", "rad/s", "rad/s",
+            "C", "lux", "FS", "FS", "px", "counts"
     };
 
     interface RawListener {
@@ -95,21 +121,47 @@ class MultiChannelCapture implements SensorEventListener {
     private long elapsedMinusNano;
 
     private double lpAx, lpAy, lpAz, lpGx, lpGy, lpGz, lpBaro;
+    private double lpMx, lpMy, lpMz, lpTemp, lpLight;
     private boolean lpInit;
     private long lastFilterNs = -1;
-    private double magAMean, magGMean;
+    private double magAMean, magGMean, magMMean, magUAMean, magUGMean;
     private boolean magInit;
+    private boolean tempCompensate;
+    private boolean useUsbMic;
+    private boolean stereoMic;
+    private int micChannels = 1;
+    private String micInfo = "";
+    private String lightNote = "";
+    private String tempNote = "temperature unavailable";
+    private final double[] channelRateHz = new double[N_CH];
+    private final double[] channelJitterSec = new double[N_CH];
+    private final long[] channelLastNs = new long[N_CH];
+    private final int[] channelCount = new int[N_CH];
+    private final double[] channelSumDt = new double[N_CH];
+    private final double[] channelSumDt2 = new double[N_CH];
+    private android.content.BroadcastReceiver batteryReceiver;
+    private CameraVibeCapture cameraCapture;
 
     private double[] micNative = new double[0];
     private int micNativeCount;
     private long micNativeStartNs = -1;
 
     MultiChannelCapture(Context context, boolean[] enabled, String gravityMode, RawListener rawListener) {
+        this(context, enabled, gravityMode, rawListener, false, false, false);
+    }
+
+    MultiChannelCapture(Context context, boolean[] enabled, String gravityMode, RawListener rawListener,
+                        boolean tempCompensate, boolean useUsbMic, boolean cameraEnabled) {
         this.context = context.getApplicationContext();
         this.enabled = enabled;
         this.gravityMode = gravityMode == null ? "linear" : gravityMode;
         this.rawListener = rawListener;
+        this.tempCompensate = tempCompensate;
+        this.useUsbMic = useUsbMic;
+        this.cameraEnabled = cameraEnabled;
     }
+
+    private boolean cameraEnabled;
 
     boolean start() {
         elapsedMinusNano = SystemClock.elapsedRealtimeNanos() - System.nanoTime();
@@ -151,7 +203,71 @@ class MultiChannelCapture implements SensorEventListener {
                 anySensor = true;
             }
         }
-        if (enabled[CH_MIC]) {
+        if (anyEnabled(CH_MX, CH_MY, CH_MZ, CH_MMAG)) {
+            Sensor mag = sensorManager.getDefaultSensor(Sensor.TYPE_MAGNETIC_FIELD_UNCALIBRATED);
+            if (mag == null) mag = sensorManager.getDefaultSensor(Sensor.TYPE_MAGNETIC_FIELD);
+            if (mag != null) {
+                register(mag, handler);
+                anySensor = true;
+            }
+        }
+        if (anyEnabled(CH_UAX, CH_UAY, CH_UAZ, CH_UAMAG)) {
+            Sensor ua = sensorManager.getDefaultSensor(Sensor.TYPE_ACCELEROMETER_UNCALIBRATED);
+            if (ua != null) {
+                register(ua, handler);
+                anySensor = true;
+            }
+        }
+        if (anyEnabled(CH_UGX, CH_UGY, CH_UGZ, CH_UGMAG)) {
+            Sensor ug = sensorManager.getDefaultSensor(Sensor.TYPE_GYROSCOPE_UNCALIBRATED);
+            if (ug != null) {
+                register(ug, handler);
+                anySensor = true;
+            }
+        }
+        if (enabled[CH_TEMP] || tempCompensate) {
+            Sensor temp = sensorManager.getDefaultSensor(Sensor.TYPE_AMBIENT_TEMPERATURE);
+            if (temp != null) {
+                register(temp, handler);
+                tempNote = "ambient temperature UNCALIBRATED";
+                anySensor = true;
+            } else {
+                startBatteryTempProxy();
+                tempNote = "battery temperature proxy, not ambient";
+                anySensor = true;
+            }
+        }
+        if (enabled[CH_LIGHT]) {
+            Sensor light = sensorManager.getDefaultSensor(Sensor.TYPE_LIGHT);
+            if (light != null) {
+                register(light, handler);
+                anySensor = true;
+                if (light.getReportingMode() != Sensor.REPORTING_MODE_CONTINUOUS) {
+                    lightNote = "Light sensor is on-change/low rate; 100/120 Hz flicker may be invisible.";
+                } else if (light.getMinDelay() > 10000) {
+                    lightNote = String.format(Locale.US,
+                            "Light sensor max ~%.1f Hz; 100/120 Hz flicker may be invisible.",
+                            1e6 / light.getMinDelay());
+                } else {
+                    lightNote = "Light sensor continuous.";
+                }
+            }
+        }
+        if (cameraEnabled && enabled[CH_CAMERA]) {
+            cameraCapture = new CameraVibeCapture(context, new CameraVibeCapture.Listener() {
+                @Override
+                public void onCameraSample(long elapsedNs, double value) {
+                    noteRate(CH_CAMERA, elapsedNs);
+                    pushChannel(CH_CAMERA, elapsedNs, value);
+                }
+            });
+            if (!cameraCapture.start()) {
+                Log.w(TAG, "Camera vibration capture failed: " + cameraCapture.getFailReason());
+            } else {
+                anySensor = true;
+            }
+        }
+        if (enabled[CH_MIC] || enabled[CH_MIC_R] || enabled[CH_MIC_DIFF]) {
             if (!startMic()) {
                 stop();
                 return false;
@@ -188,23 +304,54 @@ class MultiChannelCapture implements SensorEventListener {
             failReason = "Microphone permission required for fusion mic channel";
             return false;
         }
-        int rate = 16000;
-        int minBuf = AudioRecord.getMinBufferSize(rate, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT);
+        int rate = highestSupportedRate();
+        int channelMask = AudioFormat.CHANNEL_IN_MONO;
+        stereoMic = false;
+        if (enabled[CH_MIC_R] || enabled[CH_MIC_DIFF]) {
+            int stereoBuf = AudioRecord.getMinBufferSize(rate, AudioFormat.CHANNEL_IN_STEREO, AudioFormat.ENCODING_PCM_16BIT);
+            if (stereoBuf > 0) {
+                channelMask = AudioFormat.CHANNEL_IN_STEREO;
+                stereoMic = true;
+            }
+        }
+        int minBuf = AudioRecord.getMinBufferSize(rate, channelMask, AudioFormat.ENCODING_PCM_16BIT);
         if (minBuf <= 0) {
             failReason = "Mic buffer error";
             return false;
         }
-        try {
-            recorder = new AudioRecord(MediaRecorder.AudioSource.VOICE_RECOGNITION, rate,
-                    AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT, minBuf * 4);
-        } catch (Exception e) {
+        int[] sources = new int[] {
+                Build.VERSION.SDK_INT >= 24 ? MediaRecorder.AudioSource.UNPROCESSED : MediaRecorder.AudioSource.VOICE_RECOGNITION,
+                MediaRecorder.AudioSource.VOICE_RECOGNITION,
+                MediaRecorder.AudioSource.MIC
+        };
+        recorder = null;
+        for (int src : sources) {
+            try {
+                AudioRecord rec = new AudioRecord(src, rate, channelMask, AudioFormat.ENCODING_PCM_16BIT, minBuf * 4);
+                if (rec.getState() == AudioRecord.STATE_INITIALIZED) {
+                    recorder = rec;
+                    micInfo = "source=" + src + " rate=" + rec.getSampleRate()
+                            + " ch=" + (stereoMic ? 2 : 1);
+                    break;
+                }
+                rec.release();
+            } catch (Exception ignored) {
+            }
+        }
+        if (recorder == null) {
             failReason = "Mic init failed";
             return false;
         }
-        if (recorder.getState() != AudioRecord.STATE_INITIALIZED) {
-            failReason = "Mic uninitialized";
-            return false;
+        if (useUsbMic && Build.VERSION.SDK_INT >= 23) {
+            android.media.AudioDeviceInfo usb = findUsbInput();
+            if (usb != null) {
+                recorder.setPreferredDevice(usb);
+                micInfo += " usb=" + usb.getProductName();
+            } else {
+                micInfo += " usb=none";
+            }
         }
+        micChannels = stereoMic ? 2 : 1;
         micRateHz = recorder.getSampleRate();
         recorder.startRecording();
         micThread = new Thread(this::micLoop, "fusion-mic");
@@ -212,55 +359,118 @@ class MultiChannelCapture implements SensorEventListener {
         return true;
     }
 
+    static int highestSupportedRate() {
+        int[] rates = {192000, 96000, 48000, 44100, 22050, 16000, 11025, 8000};
+        for (int rate : rates) {
+            int buf = AudioRecord.getMinBufferSize(rate, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT);
+            if (buf > 0) return rate;
+        }
+        return 16000;
+    }
+
+    static String supportedRatesText() {
+        StringBuilder sb = new StringBuilder();
+        int[] rates = {8000, 11025, 16000, 22050, 32000, 44100, 48000, 96000, 192000};
+        for (int rate : rates) {
+            int buf = AudioRecord.getMinBufferSize(rate, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT);
+            if (buf > 0) {
+                if (sb.length() > 0) sb.append(", ");
+                sb.append(rate);
+            }
+        }
+        return sb.toString();
+    }
+
+    private android.media.AudioDeviceInfo findUsbInput() {
+        if (Build.VERSION.SDK_INT < 23) return null;
+        android.media.AudioManager am = (android.media.AudioManager) context.getSystemService(Context.AUDIO_SERVICE);
+        if (am == null) return null;
+        for (android.media.AudioDeviceInfo d : am.getDevices(android.media.AudioManager.GET_DEVICES_INPUTS)) {
+            int t = d.getType();
+            if (t == android.media.AudioDeviceInfo.TYPE_USB_DEVICE
+                    || t == android.media.AudioDeviceInfo.TYPE_USB_HEADSET
+                    || t == android.media.AudioDeviceInfo.TYPE_USB_ACCESSORY) {
+                return d;
+            }
+        }
+        return null;
+    }
+
     private void micLoop() {
-        short[] buf = new short[512];
+        short[] buf = new short[512 * Math.max(1, micChannels)];
         AudioTimestamp ts = Build.VERSION.SDK_INT >= 24 ? new AudioTimestamp() : null;
         long frames = 0;
         long startElapsed = SystemClock.elapsedRealtimeNanos();
         while (running && recorder != null) {
             int n = recorder.read(buf, 0, buf.length);
             if (n <= 0) continue;
+            int framesRead = n / Math.max(1, micChannels);
             long chunkStartNs;
             if (ts != null && recorder.getTimestamp(ts, AudioTimestamp.TIMEBASE_MONOTONIC) == AudioRecord.SUCCESS) {
                 long elapsed = ts.nanoTime + elapsedMinusNano;
-                long framesAgo = frames + n - ts.framePosition;
+                long framesAgo = frames + framesRead - ts.framePosition;
                 chunkStartNs = elapsed - (long) (framesAgo * 1e9 / micRateHz);
             } else {
                 chunkStartNs = startElapsed + (long) (frames * 1e9 / micRateHz);
             }
-            frames += n;
-            double[] nativeChunk = new double[n];
-            for (int i = 0; i < n; i++) {
-                nativeChunk[i] = buf[i] / 32768.0;
+            frames += framesRead;
+            double[] left = new double[framesRead];
+            double[] right = new double[framesRead];
+            for (int i = 0; i < framesRead; i++) {
+                if (micChannels == 2) {
+                    left[i] = buf[2 * i] / 32768.0;
+                    right[i] = buf[2 * i + 1] / 32768.0;
+                } else {
+                    left[i] = buf[i] / 32768.0;
+                    right[i] = left[i];
+                }
             }
-            ingestMic(chunkStartNs, nativeChunk);
+            ingestMic(chunkStartNs, left, right);
         }
     }
 
-    private synchronized void ingestMic(long startNs, double[] samples) {
-        if (micNativeCount + samples.length > micNative.length) {
-            double[] nbuf = new double[Math.max(micNative.length * 2, micNativeCount + samples.length + 16)];
+    private double[] micNativeR = new double[0];
+
+    private synchronized void ingestMic(long startNs, double[] left, double[] right) {
+        if (micNativeCount + left.length > micNative.length) {
+            double[] nbuf = new double[Math.max(micNative.length * 2, micNativeCount + left.length + 16)];
+            double[] rbuf = new double[nbuf.length];
             System.arraycopy(micNative, 0, nbuf, 0, micNativeCount);
+            System.arraycopy(micNativeR, 0, rbuf, 0, micNativeCount);
             micNative = nbuf;
+            micNativeR = rbuf;
         }
         if (micNativeStartNs < 0) micNativeStartNs = startNs;
-        System.arraycopy(samples, 0, micNative, micNativeCount, samples.length);
-        micNativeCount += samples.length;
+        System.arraycopy(left, 0, micNative, micNativeCount, left.length);
+        System.arraycopy(right, 0, micNativeR, micNativeCount, right.length);
+        micNativeCount += left.length;
         int factor = Math.max(1, (int) Math.round(micRateHz / sharedRateHz));
         if (micNativeCount >= factor * 8 + 64) {
-            double[] dec = FusionMath.decimate(copyMic(), factor, 0.45 / factor);
+            double[] decL = FusionMath.decimate(copyMic(), factor, 0.45 / factor);
+            double[] decR = FusionMath.decimate(copyMicR(), factor, 0.45 / factor);
             long t0 = micNativeStartNs;
-            // Keep a tail for the next FIR overlap.
             int keep = Math.min(micNativeCount, 64);
             System.arraycopy(micNative, micNativeCount - keep, micNative, 0, keep);
+            System.arraycopy(micNativeR, micNativeCount - keep, micNativeR, 0, keep);
             micNativeStartNs = micNativeStartNs + (long) ((micNativeCount - keep) * 1e9 / micRateHz);
             micNativeCount = keep;
             double dt = factor / micRateHz;
-            for (int i = 0; i < dec.length; i++) {
+            for (int i = 0; i < decL.length; i++) {
                 long t = t0 + (long) (i * dt * 1e9);
-                pushChannel(CH_MIC, t, dec[i]);
+                noteRate(CH_MIC, t);
+                pushChannel(CH_MIC, t, decL[i]);
+                if (i < decR.length) {
+                    pushChannel(CH_MIC_R, t, decR[i]);
+                    pushChannel(CH_MIC_DIFF, t, decL[i] - decR[i]);
+                }
             }
         }
+    }
+
+    private double[] copyMicR() {
+        double[] c = new double[micNativeCount];
+        System.arraycopy(micNativeR, 0, c, 0, Math.min(micNativeR.length, micNativeCount));
+        return c;
     }
 
     private double[] copyMic() {
@@ -277,15 +487,71 @@ class MultiChannelCapture implements SensorEventListener {
         if (type == Sensor.TYPE_PRESSURE) {
             float hpa = event.values[0];
             highPassBaro(ts, hpa);
-            pushChannel(CH_BARO, ts, (hpa - lpBaro) * 100.0);
+            double pa = (hpa - lpBaro) * 100.0;
+            if (tempCompensate) {
+                pa -= 12.0 * lpTemp; // simple linear temp compensation, UNCALIBRATED
+            }
+            noteRate(CH_BARO, ts);
+            pushChannel(CH_BARO, ts, pa);
+            return;
+        }
+        if (type == Sensor.TYPE_AMBIENT_TEMPERATURE) {
+            float c = event.values[0];
+            double dt = filterDt(ts);
+            double alpha = dt / (1.0 / (2 * Math.PI * 0.02) + dt);
+            lpTemp += alpha * (c - lpTemp);
+            noteRate(CH_TEMP, ts);
+            pushChannel(CH_TEMP, ts, c - lpTemp);
+            return;
+        }
+        if (type == Sensor.TYPE_LIGHT) {
+            float lux = event.values[0];
+            double dt = filterDt(ts);
+            double alpha = dt / (1.0 / (2 * Math.PI * 0.5) + dt);
+            lpLight += alpha * (lux - lpLight);
+            noteRate(CH_LIGHT, ts);
+            pushChannel(CH_LIGHT, ts, lux - lpLight);
             return;
         }
         float x = event.values[0];
         float y = event.values.length > 1 ? event.values[1] : 0;
         float z = event.values.length > 2 ? event.values[2] : 0;
+        if (type == Sensor.TYPE_MAGNETIC_FIELD || type == Sensor.TYPE_MAGNETIC_FIELD_UNCALIBRATED) {
+            highPass3(ts, x, y, z, true);
+            x -= lpMx; y -= lpMy; z -= lpMz;
+            noteRate(CH_MX, ts);
+            pushChannel(CH_MX, ts, x);
+            pushChannel(CH_MY, ts, y);
+            pushChannel(CH_MZ, ts, z);
+            double mag = Math.sqrt(x * x + y * y + z * z);
+            magMMean += 0.01 * (mag - magMMean);
+            pushChannel(CH_MMAG, ts, mag - magMMean);
+            return;
+        }
+        if (type == Sensor.TYPE_GYROSCOPE_UNCALIBRATED) {
+            noteRate(CH_UGX, ts);
+            pushChannel(CH_UGX, ts, x);
+            pushChannel(CH_UGY, ts, y);
+            pushChannel(CH_UGZ, ts, z);
+            double mag = Math.sqrt(x * x + y * y + z * z);
+            magUGMean += 0.01 * (mag - magUGMean);
+            pushChannel(CH_UGMAG, ts, mag - magUGMean);
+            return;
+        }
+        if (type == Sensor.TYPE_ACCELEROMETER_UNCALIBRATED) {
+            noteRate(CH_UAX, ts);
+            pushChannel(CH_UAX, ts, x);
+            pushChannel(CH_UAY, ts, y);
+            pushChannel(CH_UAZ, ts, z);
+            double mag = Math.sqrt(x * x + y * y + z * z);
+            magUAMean += 0.01 * (mag - magUAMean);
+            pushChannel(CH_UAMAG, ts, mag - magUAMean);
+            return;
+        }
         if (type == Sensor.TYPE_GYROSCOPE) {
             highPassGyro(ts, x, y, z);
             x -= lpGx; y -= lpGy; z -= lpGz;
+            noteRate(CH_GX, ts);
             pushChannel(CH_GX, ts, x);
             pushChannel(CH_GY, ts, y);
             pushChannel(CH_GZ, ts, z);
@@ -293,11 +559,12 @@ class MultiChannelCapture implements SensorEventListener {
             if (!magInit) { magGMean = mag; magInit = true; }
             magGMean += 0.01 * (mag - magGMean);
             pushChannel(CH_GMAG, ts, mag - magGMean);
-        } else {
-            if (!"linear".equals(gravityMode) || event.sensor.getType() == Sensor.TYPE_ACCELEROMETER) {
+        } else if (type == Sensor.TYPE_ACCELEROMETER || type == Sensor.TYPE_LINEAR_ACCELERATION) {
+            if (!"linear".equals(gravityMode) || type == Sensor.TYPE_ACCELEROMETER) {
                 highPassAccel(ts, x, y, z);
                 x -= lpAx; y -= lpAy; z -= lpAz;
             }
+            noteRate(CH_AX, ts);
             pushChannel(CH_AX, ts, x);
             pushChannel(CH_AY, ts, y);
             pushChannel(CH_AZ, ts, z);
@@ -379,11 +646,68 @@ class MultiChannelCapture implements SensorEventListener {
             recorder.release();
             recorder = null;
         }
+        if (cameraCapture != null) {
+            cameraCapture.stop();
+            cameraCapture = null;
+        }
+        if (batteryReceiver != null) {
+            try { context.unregisterReceiver(batteryReceiver); } catch (Exception ignored) {}
+            batteryReceiver = null;
+        }
         synchronized (lock) { lock.notifyAll(); }
     }
 
     double getSharedRateHz() { return sharedRateHz; }
     String getFailReason() { return failReason; }
+    String getMicInfo() { return micInfo; }
+    String getLightNote() { return lightNote; }
+    String getTempNote() { return tempNote; }
+    double[] getChannelRateHz() { return channelRateHz.clone(); }
+    double[] getChannelJitterSec() { return channelJitterSec.clone(); }
+
+    private boolean anyEnabled(int a, int b, int c, int d) {
+        return enabled[a] || enabled[b] || enabled[c] || enabled[d];
+    }
+
+    private void noteRate(int ch, long ts) {
+        if (channelLastNs[ch] > 0 && ts > channelLastNs[ch]) {
+            double dt = (ts - channelLastNs[ch]) * 1e-9;
+            if (dt > 0 && dt < 1) {
+                channelCount[ch]++;
+                channelSumDt[ch] += dt;
+                channelSumDt2[ch] += dt * dt;
+                channelRateHz[ch] = channelCount[ch] / channelSumDt[ch];
+                double mean = channelSumDt[ch] / channelCount[ch];
+                double var = channelSumDt2[ch] / channelCount[ch] - mean * mean;
+                channelJitterSec[ch] = var > 0 ? Math.sqrt(var) : 0;
+            }
+        }
+        channelLastNs[ch] = ts;
+    }
+
+    private void startBatteryTempProxy() {
+        batteryReceiver = new android.content.BroadcastReceiver() {
+            @Override
+            public void onReceive(android.content.Context c, android.content.Intent intent) {
+                int t = intent.getIntExtra(android.os.BatteryManager.EXTRA_TEMPERATURE, Integer.MIN_VALUE);
+                if (t == Integer.MIN_VALUE) return;
+                double tempC = t / 10.0;
+                long ts = SystemClock.elapsedRealtimeNanos();
+                lpTemp += 0.05 * (tempC - lpTemp);
+                noteRate(CH_TEMP, ts);
+                pushChannel(CH_TEMP, ts, tempC - lpTemp);
+            }
+        };
+        context.registerReceiver(batteryReceiver, new android.content.IntentFilter(android.content.Intent.ACTION_BATTERY_CHANGED));
+    }
+
+    private void highPass3(long ts, float x, float y, float z, boolean mag) {
+        double dt = filterDt(ts);
+        double alpha = dt / (1.0 / (2 * Math.PI * 0.25) + dt);
+        lpMx += alpha * (x - lpMx);
+        lpMy += alpha * (y - lpMy);
+        lpMz += alpha * (z - lpMz);
+    }
 
     @Override
     public void onAccuracyChanged(Sensor sensor, int accuracy) {}

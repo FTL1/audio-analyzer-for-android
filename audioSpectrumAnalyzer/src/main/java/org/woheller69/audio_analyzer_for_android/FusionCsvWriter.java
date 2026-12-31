@@ -88,7 +88,7 @@ class FusionCsvWriter {
         if (famPath == null) return;
         try {
             BufferedWriter w = new BufferedWriter(new FileWriter(famPath));
-            w.write("fundamental_hz,harmonics_hz,sensors,mean_coherence,artefact_tbd\n");
+            w.write("fundamental_hz,harmonics_hz,sensors,mean_coherence,artefact_tbd,confidence,badge,uncertainty_hz,zone\n");
             if (families != null) {
                 for (FusionMath.HarmonicFamily fam : families) {
                     StringBuilder harm = new StringBuilder();
@@ -102,9 +102,11 @@ class FusionCsvWriter {
                         if (sens.length() > 0) sens.append(' ');
                         sens.append(MultiChannelCapture.NAMES[c]);
                     }
-                    w.write(String.format(Locale.US, "%.4f,%s,%s,%.3f,%s\n",
+                    w.write(String.format(Locale.US, "%.4f,%s,%s,%.3f,%s,%.3f,%s,%.4f,%s\n",
                             fam.fundamentalHz, harm, sens, fam.meanCoherence,
-                            fam.artefactFlag == null ? "" : fam.artefactFlag.replace(',', ';')));
+                            fam.artefactFlag == null ? "" : fam.artefactFlag.replace(',', ';'),
+                            fam.confidence, fam.badge == null ? "" : fam.badge, fam.uncertaintyHz,
+                            fam.zone == null ? "" : fam.zone.replace(',', ';')));
                 }
             }
             w.close();

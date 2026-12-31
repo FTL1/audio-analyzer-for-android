@@ -50,6 +50,21 @@
         <CheckBoxPreference android:defaultValue="true" android:key="fusionGz" android:title="Fusion: gyro Z" />
         <CheckBoxPreference android:defaultValue="false" android:key="fusionGmag" android:title="Fusion: gyro magnitude" />
         <CheckBoxPreference android:defaultValue="true" android:key="fusionBaro" android:title="Fusion: barometer" />
+        <CheckBoxPreference android:defaultValue="false" android:key="fusionMx" android:title="Fusion: mag X" />
+        <CheckBoxPreference android:defaultValue="false" android:key="fusionMy" android:title="Fusion: mag Y" />
+        <CheckBoxPreference android:defaultValue="false" android:key="fusionMz" android:title="Fusion: mag Z" />
+        <CheckBoxPreference android:defaultValue="false" android:key="fusionMmag" android:title="Fusion: mag magnitude" />
+        <CheckBoxPreference android:defaultValue="false" android:key="fusionUaz" android:title="Fusion: uncal accel Z" />
+        <CheckBoxPreference android:defaultValue="false" android:key="fusionUgz" android:title="Fusion: uncal gyro Z" />
+        <CheckBoxPreference android:defaultValue="false" android:key="fusionTemp" android:title="Fusion: temperature" android:summary="Ambient if present, otherwise battery temperature proxy" />
+        <CheckBoxPreference android:defaultValue="false" android:key="fusionLight" android:title="Fusion: light" android:summary="May be too slow for 100/120 Hz flicker" />
+        <CheckBoxPreference android:defaultValue="false" android:key="fusionMicR" android:title="Fusion: mic right" />
+        <CheckBoxPreference android:defaultValue="false" android:key="fusionMicDiff" android:title="Fusion: mic L-R difference" />
+        <CheckBoxPreference android:defaultValue="false" android:key="fusionCamera" android:title="Fusion: camera vibration" android:summary="Off by default. Requests CAMERA only when enabled. Uncalibrated intensity delta." />
+        <CheckBoxPreference android:defaultValue="false" android:key="fusionUsbMic" android:title="Fusion: prefer USB audio input" />
+        <CheckBoxPreference android:defaultValue="false" android:key="fusionTempCompensate" android:title="Barometer linear temperature compensation" />
+        <CheckBoxPreference android:defaultValue="false" android:key="fusionShake" android:title="Raspberry Shake UDP" android:summary="TODO: not implemented yet" />
+        <EditTextPreference android:defaultValue="8888" android:key="shakePort" android:title="Shake UDP port" android:summary="Stored only; ingest is TODO" />
         <ListPreference android:defaultValue="accel_z" android:entries="@array/fusion_channel_names" android:entryValues="@array/fusion_channel_names" android:key="fusionPairA" android:title="Fusion pair A" android:summary="First channel for coherence, lag, and differential" />
         <ListPreference android:defaultValue="baro" android:entries="@array/fusion_channel_names" android:entryValues="@array/fusion_channel_names" android:key="fusionPairB" android:title="Fusion pair B" android:summary="Second channel; B is scaled and subtracted from A" />
         <ListPreference android:defaultValue="ls" android:entries="@array/fusion_cancel_names" android:entryValues="@array/fusion_cancel_values" android:key="fusionCancelMode" android:title="Fusion cancel mode" />
