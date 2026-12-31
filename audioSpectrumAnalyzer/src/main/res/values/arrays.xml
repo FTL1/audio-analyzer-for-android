@@ -218,6 +218,18 @@
         <item>linear</item>
         <item>highpass</item>
     </string-array>
+    <string-array name="weighting_names" translatable="false">
+        <item>Full dB(Z)</item>
+        <item>A dB(A)</item>
+        <item>C dB(C)</item>
+        <item>G dB(G)</item>
+    </string-array>
+    <string-array name="weighting_values" translatable="false">
+        <item>Z</item>
+        <item>A</item>
+        <item>C</item>
+        <item>G</item>
+    </string-array>
     <string-array name="sample_rates" translatable="false">
         <item>@string/sample_rates_name</item>
         <item>8000::8000</item>

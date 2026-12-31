@@ -15,9 +15,13 @@
 
 package org.woheller69.audio_analyzer_for_android;
 
+import android.content.Intent;
 import android.hardware.Sensor;
 import android.hardware.SensorManager;
 import android.os.Bundle;
+import android.widget.Button;
+import android.widget.LinearLayout;
+import android.widget.ScrollView;
 import android.widget.TextView;
 
 import androidx.appcompat.app.AppCompatActivity;
@@ -29,10 +33,20 @@ public class SensorsStatusActivity extends AppCompatActivity {
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
+        LinearLayout root = new LinearLayout(this);
+        root.setOrientation(LinearLayout.VERTICAL);
+        Button probe = new Button(this);
+        probe.setText("Mic channel probe");
+        probe.setOnClickListener(v -> startActivity(new Intent(this, MicProbeActivity.class)));
+        root.addView(probe);
         TextView tv = new TextView(this);
         tv.setPadding(24, 24, 24, 24);
         tv.setTextIsSelectable(true);
-        setContentView(tv);
+        ScrollView scroll = new ScrollView(this);
+        scroll.addView(tv);
+        root.addView(scroll);
+        setContentView(root);
+        AppVersion.attach(this);
         setTitle("Sensors status");
 
         StringBuilder sb = new StringBuilder();

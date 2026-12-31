@@ -34,6 +34,7 @@ class AnalyzerParameters {
     String wndFuncName;
     int nFFTAverage = 2;
     boolean isAWeighting = false;
+    String weighting = "Z";
     final int BYTE_OF_SAMPLE = 2;
     final double SAMPLE_VALUE_MAX = 32767.0;   // Maximum signal value
     double spectrogramDuration = 4.0;

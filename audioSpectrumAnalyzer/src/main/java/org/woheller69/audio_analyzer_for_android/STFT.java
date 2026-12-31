@@ -53,6 +53,7 @@ class STFT {
     private int nAnalysed = 0;
     private RealDoubleFFT spectrumAmpFFT;
     private boolean boolAWeighting = false;
+    private String weighting = "Z";
     private double cumRMS = 0;
     private int    cntRMS = 0;
     private double outRMS = 0;
@@ -65,10 +66,19 @@ class STFT {
     // Generate multiplier for A-weighting
     private void initDBAFactor(int fftlen, double sampleRate) {
         dBAFactor = new double[fftlen/2+1];
+        String use = weighting;
+        if (("A".equals(use) || "C".equals(use)) && sampleRate / 2.0 < 10) {
+            use = "Z";
+        }
         for (int i = 0; i < fftlen/2+1; i++) {
             double f = (double)i/fftlen * sampleRate;
-            double r = sqr(12200)*sqr(sqr(f)) / ((f*f+sqr(20.6)) * sqrt((f*f+sqr(107.7)) * (f*f+sqr(737.9))) * (f*f+sqr(12200)));
-            dBAFactor[i] = r*r*1.58489319246111;  // 1.58489319246111 = 10^(1/5)
+            double db = 0;
+            if ("A".equals(use) || "C".equals(use)) {
+                if (f >= 10 && f <= 20000) db = Weighting.apply(use, f);
+            } else {
+                db = Weighting.apply(use, f);
+            }
+            dBAFactor[i] = Math.pow(10.0, db / 10.0);
         }
     }
 
@@ -204,7 +214,13 @@ class STFT {
     }
 
     void setAWeighting(boolean e_isAWeighting) {
-        boolAWeighting = e_isAWeighting;
+        setWeighting(e_isAWeighting ? "A" : "Z");
+    }
+
+    void setWeighting(String w) {
+        weighting = w == null ? "Z" : w;
+        boolAWeighting = !"Z".equals(weighting);
+        if (fftLen > 0) initDBAFactor(fftLen, sampleRate);
     }
 
     boolean getAWeighting() {
@@ -344,7 +360,7 @@ class STFT {
                     sAOC[j] /= micGain[j];
                 }
             }
-            if (boolAWeighting) {
+            if (boolAWeighting && dBAFactor != null) {
                 for (int j = 0; j < outLen; j++) {
                     sAOC[j] *= dBAFactor[j];
                 }

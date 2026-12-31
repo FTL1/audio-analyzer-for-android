@@ -5,13 +5,30 @@
     <queries>
         <intent> <action android:name="android.intent.action.GET_CONTENT" /> </intent>
         <intent> <action android:name="android.intent.action.VIEW" /> </intent>
+        <intent> <action android:name="android.intent.action.TTS_SERVICE" /> </intent>
     </queries>
 
     <uses-permission android:name="android.permission.RECORD_AUDIO" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MICROPHONE" />
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+    <uses-permission android:name="android.permission.WAKE_LOCK" />
+    <uses-permission android:name="android.permission.ACCESS_NOTIFICATION_POLICY" />
     <uses-permission android:name="android.permission.WRITE_EXTERNAL_STORAGE" />
     <uses-permission android:name="android.permission.VIBRATE" />
     <uses-permission android:name="android.permission.HIGH_SAMPLING_RATE_SENSORS" />
     <uses-permission android:name="android.permission.CAMERA" />
+    <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION" />
+    <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" />
+    <uses-permission android:name="android.permission.NFC" />
+    <uses-permission android:name="android.permission.INTERNET" />
+    <uses-permission android:name="android.permission.ACCESS_WIFI_STATE" />
+    <uses-permission android:name="android.permission.CHANGE_WIFI_STATE" />
+    <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
+    <uses-permission android:name="android.permission.CHANGE_WIFI_MULTICAST_STATE" />
+    <uses-permission android:name="android.permission.NEARBY_WIFI_DEVICES" />
+    <uses-feature android:name="android.hardware.location.gps" android:required="false" />
+    <uses-feature android:name="android.hardware.nfc" android:required="false" />
     <uses-feature android:name="android.hardware.camera" android:required="false" />
     <uses-feature android:name="android.hardware.sensor.compass" android:required="false" />
 
@@ -25,7 +42,8 @@
         android:icon="@mipmap/ic_launcher"
         android:requestLegacyExternalStorage="true"
         android:label="@string/app_name"
-        android:theme="@style/DarkThemeSelector" >
+        android:theme="@style/DarkThemeSelector"
+        android:usesCleartextTraffic="true" >
         <activity
             android:name="org.woheller69.audio_analyzer_for_android.AnalyzerActivity"
             android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|uiMode"
@@ -35,6 +53,10 @@
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
         </activity>
+        <activity
+            android:name="org.woheller69.audio_analyzer_for_android.CalibrationActivity"
+            android:label="Calibration"
+            android:parentActivityName="org.woheller69.audio_analyzer_for_android.AnalyzerActivity" />
         <activity
             android:name="org.woheller69.audio_analyzer_for_android.MyPreferences"
             android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|uiMode"
@@ -51,6 +73,27 @@
         <activity
             android:name="org.woheller69.audio_analyzer_for_android.SensorsStatusActivity"
             android:label="Sensors status"
+            android:parentActivityName="org.woheller69.audio_analyzer_for_android.AnalyzerActivity" />
+        <activity
+            android:name="org.woheller69.audio_analyzer_for_android.MicProbeActivity"
+            android:label="Mic channel probe"
+            android:parentActivityName="org.woheller69.audio_analyzer_for_android.SensorsStatusActivity"
+            android:keepScreenOn="true" />
+        <service
+            android:name="org.woheller69.audio_analyzer_for_android.MicProbeService"
+            android:exported="false"
+            android:foregroundServiceType="microphone" />
+        <activity
+            android:name="org.woheller69.audio_analyzer_for_android.SessionMapActivity"
+            android:label="Multi-phone"
+            android:parentActivityName="org.woheller69.audio_analyzer_for_android.AnalyzerActivity" />
+        <activity
+            android:name="org.woheller69.audio_analyzer_for_android.QueueActivity"
+            android:label="Upload queue"
+            android:parentActivityName="org.woheller69.audio_analyzer_for_android.AnalyzerActivity" />
+        <activity
+            android:name="org.woheller69.audio_analyzer_for_android.VisualModeActivity"
+            android:label="Visual mode"
             android:parentActivityName="org.woheller69.audio_analyzer_for_android.AnalyzerActivity" />
         <activity
             android:name="org.woheller69.audio_analyzer_for_android.InfoRecActivity"

@@ -1,0 +1,14 @@
+services:
+  infraharmonic:
+    build: .
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:8080:8080"
+    environment:
+      IH_DATA: /data
+      IH_TOKEN: change-me
+    volumes:
+      - ih-data:/data
+
+volumes:
+  ih-data:

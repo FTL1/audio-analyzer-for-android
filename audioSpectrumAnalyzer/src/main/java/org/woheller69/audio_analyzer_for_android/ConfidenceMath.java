@@ -68,7 +68,8 @@ public final class ConfidenceMath {
                 new Zone("sub-1 Hz", 0.0, z1, "baro+accel"),
                 new Zone("1-20 Hz", z1, z2, "baro/accel/gyro/mag; mic weak"),
                 new Zone("20 Hz-IMU Nyquist", z2, z3, "mic+accel+gyro overlap"),
-                new Zone("above IMU Nyquist", z3, Math.max(z3, micNy), "mic only")
+                new Zone("above IMU Nyquist", z3, Math.min(Math.max(z3, micNy), 20000), "mic only"),
+                new Zone("20-30 kHz low confidence", 20000, Math.max(20000, Math.min(micNy, 30000)), "phone mic low confidence")
         };
     }
 

@@ -25,5 +25,19 @@ jobs:
       - name: Upload debug APK
         uses: actions/upload-artifact@v4
         with:
-          name: infraharmonic-detector-debug-apk
-          path: audioSpectrumAnalyzer/build/outputs/apk/debug/*.apk
+          name: infraharmonic-detector-0.6.${{ github.run_number }}-debug-apk
+          path: audioSpectrumAnalyzer/build/outputs/apk/debug/infraharmonic-detector-*-debug.apk
+
+  serverTests:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Server tests
+        working-directory: server
+        run: |
+          python -m pip install -r requirements.txt
+          python -m pip install --no-deps "git+https://github.com/LANL-Seismoacoustics/infrapy.git@v0.3.4"
+          PYTHONPATH=. python -m pytest -q

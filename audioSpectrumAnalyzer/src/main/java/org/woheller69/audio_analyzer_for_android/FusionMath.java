@@ -83,38 +83,16 @@ public final class FusionMath {
         if (n != im.length || (n & (n - 1)) != 0) {
             throw new IllegalArgumentException("FFT length must be a power of two");
         }
-        int j = 0;
-        for (int i = 1; i < n; i++) {
-            int bit = n >> 1;
-            for (; (j & bit) != 0; bit >>= 1) {
-                j ^= bit;
-            }
-            j ^= bit;
-            if (i < j) {
-                double tr = re[i]; re[i] = re[j]; re[j] = tr;
-                double ti = im[i]; im[i] = im[j]; im[j] = ti;
-            }
+        // JTransforms, BSD-2-Clause. Replaces the previous hand-written radix-2 FFT.
+        double[] packed = new double[2 * n];
+        for (int i = 0; i < n; i++) {
+            packed[2 * i] = re[i];
+            packed[2 * i + 1] = im[i];
         }
-        for (int len = 2; len <= n; len <<= 1) {
-            double ang = -2.0 * Math.PI / len;
-            double wlenRe = Math.cos(ang);
-            double wlenIm = Math.sin(ang);
-            for (int i = 0; i < n; i += len) {
-                double wRe = 1.0, wIm = 0.0;
-                for (int k = 0; k < len / 2; k++) {
-                    int u = i + k;
-                    int v = i + k + len / 2;
-                    double tRe = wRe * re[v] - wIm * im[v];
-                    double tIm = wRe * im[v] + wIm * re[v];
-                    re[v] = re[u] - tRe;
-                    im[v] = im[u] - tIm;
-                    re[u] += tRe;
-                    im[u] += tIm;
-                    double nWRe = wRe * wlenRe - wIm * wlenIm;
-                    wIm = wRe * wlenIm + wIm * wlenRe;
-                    wRe = nWRe;
-                }
-            }
+        new org.jtransforms.fft.DoubleFFT_1D(n).complexForward(packed);
+        for (int i = 0; i < n; i++) {
+            re[i] = packed[2 * i];
+            im[i] = packed[2 * i + 1];
         }
     }
 
