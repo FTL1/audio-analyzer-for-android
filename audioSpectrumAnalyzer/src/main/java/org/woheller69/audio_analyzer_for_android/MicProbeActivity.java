@@ -78,6 +78,7 @@ public class MicProbeActivity extends AppCompatActivity implements SensorEventLi
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
+        getWindow().addFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
         if (getSupportActionBar() != null) getSupportActionBar().hide();
         sensors = (SensorManager) getSystemService(SENSOR_SERVICE);
         LinearLayout root = new LinearLayout(this);
@@ -122,6 +123,15 @@ public class MicProbeActivity extends AppCompatActivity implements SensorEventLi
             share();
         });
         root.addView(share);
+        Button dnd = new Button(this);
+        dnd.setText("Allow DND access");
+        dnd.setOnClickListener(v -> {
+            click(v);
+            if (Build.VERSION.SDK_INT >= 23) {
+                startActivity(new Intent(android.provider.Settings.ACTION_NOTIFICATION_POLICY_ACCESS_SETTINGS));
+            }
+        });
+        root.addView(dnd);
 
         body = new TextView(this);
         body.setTextColor(Color.WHITE);
@@ -147,6 +157,10 @@ public class MicProbeActivity extends AppCompatActivity implements SensorEventLi
             ActivityCompat.requestPermissions(this, new String[]{Manifest.permission.RECORD_AUDIO}, REQ);
             return;
         }
+        if (Build.VERSION.SDK_INT >= 33
+                && ContextCompat.checkSelfPermission(this, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
+            ActivityCompat.requestPermissions(this, new String[]{Manifest.permission.POST_NOTIFICATIONS}, REQ + 1);
+        }
         running = true;
         start.setEnabled(false);
         share.setVisibility(View.GONE);
@@ -154,7 +168,45 @@ public class MicProbeActivity extends AppCompatActivity implements SensorEventLi
         progress.setIndeterminate(false);
         progress.setMax(100);
         body.setText("");
-        new Thread(this::runFlow, "mic-probe-flow").start();
+        Intent svc = new Intent(this, MicProbeService.class);
+        if (Build.VERSION.SDK_INT >= 26) startForegroundService(svc);
+        else startService(svc);
+    }
+
+    @Override
+    protected void onResume() {
+        super.onResume();
+        MicProbeService.listener = (statusText, bodyText, pct, done, report, reportJson) -> runOnUiThread(() -> {
+            status.setText(statusText);
+            if (bodyText != null && bodyText.length() > 0) body.setText(bodyText);
+            progress.setVisibility(done ? View.GONE : View.VISIBLE);
+            progress.setProgress(pct);
+            if (done) {
+                running = false;
+                text = report == null ? "" : report;
+                json = reportJson == null ? "" : reportJson;
+                start.setEnabled(true);
+                start.setText("Start again");
+                share.setVisibility(View.VISIBLE);
+            }
+        });
+        if (MicProbeService.active || MicProbeService.lastDone) {
+            status.setText(MicProbeService.lastStatus);
+            body.setText(MicProbeService.lastBody);
+            progress.setProgress(MicProbeService.lastProgress);
+            if (MicProbeService.lastDone) {
+                text = MicProbeService.lastText;
+                json = MicProbeService.lastJson;
+                share.setVisibility(View.VISIBLE);
+                start.setEnabled(true);
+            }
+        }
+    }
+
+    @Override
+    protected void onPause() {
+        MicProbeService.listener = null;
+        super.onPause();
     }
 
     @Override
@@ -162,6 +214,7 @@ public class MicProbeActivity extends AppCompatActivity implements SensorEventLi
         super.onRequestPermissionsResult(requestCode, permissions, grantResults);
         if (requestCode == REQ && grantResults.length > 0 && grantResults[0] == PackageManager.PERMISSION_GRANTED) begin();
         else if (requestCode == REQ) status.setText("Microphone permission is required for the probe.");
+        else if (requestCode == REQ + 1) begin();
     }
 
     private void runFlow() {
@@ -472,8 +525,7 @@ public class MicProbeActivity extends AppCompatActivity implements SensorEventLi
 
     @Override
     protected void onDestroy() {
-        stopAccel();
-        if (cue != null) cue.shutdown();
+        MicProbeService.listener = null;
         super.onDestroy();
     }
 }

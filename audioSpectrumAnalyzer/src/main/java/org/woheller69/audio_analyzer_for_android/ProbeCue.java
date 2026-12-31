@@ -1,8 +1,10 @@
 package org.woheller69.audio_analyzer_for_android;
 
 import android.content.Context;
+import android.media.AudioAttributes;
 import android.media.AudioManager;
 import android.media.ToneGenerator;
+import android.os.Bundle;
 import android.os.Build;
 import android.os.VibrationEffect;
 import android.os.Vibrator;
@@ -35,6 +37,12 @@ public final class ProbeCue {
             ttsReady = status == TextToSpeech.SUCCESS;
             if (ttsReady) {
                 tts.setLanguage(Locale.US);
+                if (Build.VERSION.SDK_INT >= 21) {
+                    tts.setAudioAttributes(new AudioAttributes.Builder()
+                            .setUsage(AudioAttributes.USAGE_ALARM)
+                            .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
+                            .build());
+                }
                 tts.setOnUtteranceProgressListener(new UtteranceProgressListener() {
                     @Override public void onStart(String utteranceId) {}
                     @Override public void onDone(String utteranceId) { finishSpeak(); }
@@ -53,8 +61,8 @@ public final class ProbeCue {
     public boolean volumeVeryLow() {
         AudioManager am = (AudioManager) context.getSystemService(Context.AUDIO_SERVICE);
         if (am == null) return false;
-        int max = am.getStreamMaxVolume(AudioManager.STREAM_MUSIC);
-        int now = am.getStreamVolume(AudioManager.STREAM_MUSIC);
+        int max = am.getStreamMaxVolume(AudioManager.STREAM_ALARM);
+        int now = am.getStreamVolume(AudioManager.STREAM_ALARM);
         return max > 0 && now * 5 < max;
     }
 
@@ -66,7 +74,13 @@ public final class ProbeCue {
         extendMute(400);
         if (ttsReady) {
             speakDone = new CountDownLatch(1);
-            tts.speak(text, TextToSpeech.QUEUE_FLUSH, null, "probe");
+            if (Build.VERSION.SDK_INT >= 21) {
+                Bundle params = new Bundle();
+                params.putInt(TextToSpeech.Engine.KEY_PARAM_STREAM, AudioManager.STREAM_ALARM);
+                tts.speak(text, TextToSpeech.QUEUE_FLUSH, params, "probe");
+            } else {
+                tts.speak(text, TextToSpeech.QUEUE_FLUSH, null, "probe");
+            }
             try { speakDone.await(12, TimeUnit.SECONDS); } catch (InterruptedException ignored) {}
         } else {
             beep(ToneGenerator.TONE_PROP_BEEP, 180);
@@ -126,7 +140,7 @@ public final class ProbeCue {
     private void beep(int tone, int ms) {
         ToneGenerator tg = null;
         try {
-            tg = new ToneGenerator(AudioManager.STREAM_MUSIC, 90);
+            tg = new ToneGenerator(AudioManager.STREAM_ALARM, 90);
             tg.startTone(tone, ms);
             Thread.sleep(ms + 40);
         } catch (Exception ignored) {
