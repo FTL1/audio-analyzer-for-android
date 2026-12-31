@@ -15,6 +15,7 @@ import android.os.Build;
 import android.os.Bundle;
 import android.os.Environment;
 import android.provider.MediaStore;
+import android.view.HapticFeedbackConstants;
 import android.view.View;
 import android.widget.Button;
 import android.widget.LinearLayout;
@@ -46,14 +47,14 @@ public class MicProbeActivity extends AppCompatActivity implements SensorEventLi
     private static final String PLACE =
             "Lay the phone SCREEN-DOWN on a folded towel or soft cloth so the rear camera-bar mic faces open air and table vibration is damped.";
     private static final String[] CLAP_WHERE = {
-            "Clap about 1 m away, off the bottom end by the USB-C port.",
-            "Clap about 1 m away, off the top end.",
-            "Clap about 1 m away, off the side."
+            "Stand about one metre off the bottom end, the USB-C end.",
+            "Stand about one metre off the top end.",
+            "Stand about one metre off the side."
     };
     private static final String[] MAP_WHERE = {
-            "Tap or scratch lightly right next to Mic1, the bottom edge by USB-C.",
-            "Tap or scratch lightly right next to Mic2, the back mic in the camera bar.",
-            "Tap or scratch lightly right next to Mic3, the top edge."
+            "Tap lightly next to the bottom edge, the USB-C end.",
+            "Tap lightly next to the top edge.",
+            "Tap lightly on the back camera bar area, which faces up."
     };
 
     private TextView status;
@@ -71,6 +72,8 @@ public class MicProbeActivity extends AppCompatActivity implements SensorEventLi
     private SensorManager sensors;
     private volatile float accelPeak;
     private volatile float accelBase = 9.8f;
+    private volatile float accelZ;
+    private ProbeCue cue;
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -105,13 +108,19 @@ public class MicProbeActivity extends AppCompatActivity implements SensorEventLi
         start = new Button(this);
         start.setText("Start");
         start.setTextSize(20);
-        start.setOnClickListener(v -> onMainButton());
+        start.setOnClickListener(v -> {
+            click(v);
+            begin();
+        });
         root.addView(start);
 
         share = new Button(this);
         share.setText("Share report");
         share.setVisibility(View.GONE);
-        share.setOnClickListener(v -> share());
+        share.setOnClickListener(v -> {
+            click(v);
+            share();
+        });
         root.addView(share);
 
         body = new TextView(this);
@@ -126,15 +135,9 @@ public class MicProbeActivity extends AppCompatActivity implements SensorEventLi
         ViewCompat.requestApplyInsets(root);
     }
 
-    private void onMainButton() {
-        if (waitingForGo) {
-            synchronized (goLock) {
-                goPressed = true;
-                goLock.notifyAll();
-            }
-            return;
-        }
-        begin();
+    private void click(View v) {
+        if (Build.VERSION.SDK_INT >= 30) v.performHapticFeedback(HapticFeedbackConstants.CONFIRM);
+        else v.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY);
     }
 
     private void begin() {
@@ -162,13 +165,23 @@ public class MicProbeActivity extends AppCompatActivity implements SensorEventLi
 
     private void runFlow() {
         try {
-            ui("Listing microphones", 2);
+            cue = new ProbeCue(this);
+            boolean spoken = cue.startTts();
+            if (cue.volumeVeryLow()) cue.say("Media volume is very low. Turn it up so you can hear the cues.");
+            cue.say(spoken
+                    ? "Place the phone screen down on a folded towel. You have eight seconds."
+                    : "Place the phone screen down.");
+            ui(spoken ? "Place phone screen-down. Waiting 8 seconds." : "No speech engine. Beep cues. Place phone screen-down.", 4);
+            Thread.sleep(8000);
+            waitFaceDown();
+            ui("Listing microphones", 6);
             String inv = MicChannelProbe.inventory(this);
             attempts = MicChannelProbe.runAttempts((index, total, name) ->
-                    ui("Testing " + name, total <= 0 ? 0 : (index * 40) / total));
+                    ui("Testing " + name, total <= 0 ? 0 : 6 + (index * 30) / total));
             MicChannelProbe.Attempt unprocessed = MicChannelProbe.clapConfig(attempts, MediaRecorder.AudioSource.UNPROCESSED);
             MicChannelProbe.Attempt voice = MicChannelProbe.clapConfig(attempts, MediaRecorder.AudioSource.VOICE_RECOGNITION);
             StringBuilder detail = new StringBuilder();
+            detail.append(spoken ? "TTS engine available.\n" : "No TTS engine. Beep and vibration fallback.\n");
             if (unprocessed == null) {
                 finishWith(inv, "UNPROCESSED index 0xf or 0x7 did not open.", detail.toString());
                 return;
@@ -194,24 +207,28 @@ public class MicProbeActivity extends AppCompatActivity implements SensorEventLi
         sb.append("Clap source ").append(sourceLabel).append("  ").append(cfg.name)
                 .append("  channels=").append(cfg.channels).append('\n');
         for (int pos = 0; pos < CLAP_WHERE.length; pos++) {
-            waitForGo(PLACE + "\n" + CLAP_WHERE[pos] + "\nPress Go, then wait for the countdown. After that, clap "
-                    + CLAPS + " times.");
-            settleCountdown();
+            cue.stepChange();
+            cue.say(CLAP_WHERE[pos] + " Five claps.");
+            announce(CLAP_WHERE[pos]);
+            countdown321();
             List<short[]> windows = new ArrayList<>();
             int tries = 0;
-            while (windows.size() < CLAPS && tries < CLAPS * 3) {
+            while (windows.size() < CLAPS && tries < CLAPS * 4) {
                 tries++;
                 final int got = windows.size();
                 final int where = pos + 1;
                 ui(sourceLabel + " clap " + where + "/3: " + got + " of " + CLAPS, 45 + pos * 8);
-                short[] pcm = listen(cfg, 4000);
+                cue.clapNow();
+                waitUnmuted();
+                short[] pcm = listen(cfg, 3500);
                 if (pcm == null) {
-                    runOnUiThread(() -> body.setText("Phone moved or no clap. Stay still and clap again."));
+                    cue.missed();
+                    cue.say("Missed, clap again.");
                     continue;
                 }
                 windows.add(pcm);
-                final int now = windows.size();
-                runOnUiThread(() -> status.setText("Captured clap " + now + " of " + CLAPS));
+                cue.caught();
+                cue.say(windows.size() + " of five");
             }
             sb.append(pairSummary(cfg, CLAP_WHERE[pos], windows));
         }
@@ -221,12 +238,20 @@ public class MicProbeActivity extends AppCompatActivity implements SensorEventLi
     private String runMapping(MicChannelProbe.Attempt cfg) throws Exception {
         StringBuilder sb = new StringBuilder("Channel mapping on ").append(cfg.name).append('\n');
         for (int mic = 0; mic < MAP_WHERE.length; mic++) {
-            waitForGo(MAP_WHERE[mic] + "\nPress Go, wait for the countdown, then tap.");
-            settleCountdown();
+            cue.stepChange();
+            cue.say("Keep the phone face down. " + MAP_WHERE[mic]);
+            announce(MAP_WHERE[mic]);
+            countdown321();
             short[] pcm = null;
             for (int retry = 0; retry < 3 && pcm == null; retry++) {
                 ui("Listening for mic " + (mic + 1) + " tap", 80);
-                pcm = listen(cfg, 4000);
+                cue.clapNow();
+                waitUnmuted();
+                pcm = listen(cfg, 3500);
+                if (pcm == null) {
+                    cue.missed();
+                    cue.say("Missed, tap again.");
+                }
             }
             if (pcm == null) {
                 sb.append("Mic").append(mic + 1).append(" tap not captured.\n");
@@ -284,36 +309,38 @@ public class MicProbeActivity extends AppCompatActivity implements SensorEventLi
         return MicProbeMath.windowAround(pcm, cfg.channels, at, cfg.sampleRate);
     }
 
-    private void waitForGo(String instruction) throws InterruptedException {
-        waitingForGo = true;
-        goPressed = false;
-        runOnUiThread(() -> {
-            body.setText(instruction);
-            status.setText("Waiting for Go");
-            start.setText("Go");
-            start.setEnabled(true);
-            progress.setVisibility(View.GONE);
-        });
-        synchronized (goLock) {
-            while (!goPressed) goLock.wait();
-        }
-        waitingForGo = false;
-        runOnUiThread(() -> start.setEnabled(false));
+    private void announce(String line) {
+        runOnUiThread(() -> body.setText(line));
     }
 
-    private void settleCountdown() throws InterruptedException {
-        runOnUiThread(() -> {
-            progress.setVisibility(View.VISIBLE);
-            progress.setMax(30);
-        });
-        for (int i = 30; i >= 0; i--) {
-            final int left = i;
-            runOnUiThread(() -> {
-                progress.setProgress(30 - left);
-                status.setText(String.format(Locale.US, "Settle: %.1f s", left / 10.0));
-            });
+    private void countdown321() throws InterruptedException {
+        for (int n = 3; n >= 1; n--) {
+            cue.say(Integer.toString(n));
+            cue.countdownBeep();
+        }
+    }
+
+    private void waitUnmuted() throws InterruptedException {
+        while (cue != null && cue.muted()) Thread.sleep(20);
+    }
+
+    private void waitFaceDown() throws InterruptedException {
+        startAccel();
+        long deadline = System.currentTimeMillis() + 20000;
+        while (System.currentTimeMillis() < deadline) {
+            if (cue != null && cue.muted()) {
+                Thread.sleep(50);
+                continue;
+            }
+            if (accelZ < -7f && accelPeak - accelBase < 1.2f) {
+                stopAccel();
+                cue.say("Phone is face down and still.");
+                return;
+            }
             Thread.sleep(100);
         }
+        stopAccel();
+        cue.say("Continuing. Keep the phone face down and still.");
     }
 
     private void startAccel() {
@@ -332,6 +359,8 @@ public class MicProbeActivity extends AppCompatActivity implements SensorEventLi
     public void onSensorChanged(SensorEvent event) {
         float mag = (float) Math.sqrt(event.values[0] * event.values[0]
                 + event.values[1] * event.values[1] + event.values[2] * event.values[2]);
+        accelZ = event.values[2];
+        if (cue != null && cue.muted()) return;
         if (accelPeak == 0) accelBase = mag;
         if (mag > accelPeak) accelPeak = mag;
         float dip = accelBase - mag;
@@ -358,6 +387,10 @@ public class MicProbeActivity extends AppCompatActivity implements SensorEventLi
         text = sb.toString();
         json = MicChannelProbe.toJson(inv, attempts, clap);
         String savedPath = saveReports();
+        if (cue != null) {
+            cue.done();
+            cue.say("Done. Results saved.");
+        }
         runOnUiThread(() -> {
             running = false;
             waitingForGo = false;
@@ -439,6 +472,7 @@ public class MicProbeActivity extends AppCompatActivity implements SensorEventLi
     @Override
     protected void onDestroy() {
         stopAccel();
+        if (cue != null) cue.shutdown();
         super.onDestroy();
     }
 }
