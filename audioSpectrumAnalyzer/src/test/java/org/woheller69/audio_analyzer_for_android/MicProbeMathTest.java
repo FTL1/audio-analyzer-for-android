@@ -54,4 +54,16 @@ public class MicProbeMathTest {
         short[] quiet = new short[frames];
         assertEquals(-1, MicProbeMath.findClapFrame(quiet, 1, fs));
     }
+
+    @Test
+    public void medianRejectsOutlierDelays() {
+        double[] delays = {500, 510, 490, 505, 8000};
+        double[] kept = MicProbeMath.rejectOutliers(delays);
+        double med = MicProbeMath.median(kept);
+        System.out.printf("kept %d of %d, median %.1f us, mad %.1f us%n",
+                kept.length, delays.length, med, MicProbeMath.mad(kept));
+        assertEquals(4, kept.length);
+        assertEquals(502.5, med, 8.0);
+        assertTrue(MicProbeMath.mad(kept) < 20);
+    }
 }

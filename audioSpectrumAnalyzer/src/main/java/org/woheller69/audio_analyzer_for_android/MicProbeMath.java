@@ -89,6 +89,100 @@ public final class MicProbeMath {
         return best * win;
     }
 
+    public static double median(double[] values) {
+        if (values == null || values.length == 0) return Double.NaN;
+        double[] s = values.clone();
+        java.util.Arrays.sort(s);
+        int n = s.length;
+        return (n % 2 == 1) ? s[n / 2] : 0.5 * (s[n / 2 - 1] + s[n / 2]);
+    }
+
+    public static double mad(double[] values) {
+        double med = median(values);
+        double[] dev = new double[values.length];
+        for (int i = 0; i < values.length; i++) dev[i] = Math.abs(values[i] - med);
+        return median(dev);
+    }
+
+    /** Keep values within 3 MAD of the median. If MAD is 0, keep the median ties. */
+    public static double[] rejectOutliers(double[] values) {
+        if (values == null || values.length == 0) return new double[0];
+        double med = median(values);
+        double spread = mad(values);
+        double limit = spread <= 1e-9 ? 1e-6 : 3.0 * spread;
+        int n = 0;
+        for (double v : values) if (Math.abs(v - med) <= limit) n++;
+        double[] kept = new double[n];
+        int k = 0;
+        for (double v : values) if (Math.abs(v - med) <= limit) kept[k++] = v;
+        return kept;
+    }
+
+    public static double stdev(double[] values) {
+        if (values == null || values.length < 2) return 0;
+        double mean = 0;
+        for (double v : values) mean += v;
+        mean /= values.length;
+        double sum = 0;
+        for (double v : values) sum += (v - mean) * (v - mean);
+        return Math.sqrt(sum / (values.length - 1));
+    }
+
+    /** Time-domain lag limited to maxAbsSec. Positive means other arrives later. */
+    public static double delaySecondsLimited(double[] ref, double[] other, double fs, double maxAbsSec) {
+        int maxLag = Math.max(1, (int) Math.round(maxAbsSec * fs));
+        int best = 0;
+        double bestV = -1e300;
+        for (int lag = -maxLag; lag <= maxLag; lag++) {
+            double sum = 0;
+            int n = 0;
+            for (int i = 0; i < ref.length; i++) {
+                int j = i + lag;
+                if (j < 0 || j >= other.length) continue;
+                sum += ref[i] * other[j];
+                n++;
+            }
+            if (n > 0 && sum > bestV) {
+                bestV = sum;
+                best = lag;
+            }
+        }
+        return best / fs;
+    }
+
+    public static int loudestChannel(short[] interleaved, int channels, int frames) {
+        int best = 0;
+        double bestR = -1;
+        for (int c = 0; c < channels; c++) {
+            double r = rms(interleaved, c, channels, frames);
+            if (r > bestR) {
+                bestR = r;
+                best = c;
+            }
+        }
+        return best;
+    }
+
+    public static int earliestChannel(short[] interleaved, int channels, int frames, double fs) {
+        int best = 0;
+        double bestOnset = Double.POSITIVE_INFINITY;
+        for (int c = 0; c < channels; c++) {
+            double thresh = Math.max(400, 4 * rms(interleaved, c, channels, Math.min(frames, (int) fs / 10)));
+            int onset = frames;
+            for (int i = 0; i < frames; i++) {
+                if (Math.abs(interleaved[i * channels + c]) >= thresh) {
+                    onset = i;
+                    break;
+                }
+            }
+            if (onset < bestOnset) {
+                bestOnset = onset;
+                best = c;
+            }
+        }
+        return best;
+    }
+
     public static short[] windowAround(short[] interleaved, int channels, int center, int sampleRate) {
         int ch = Math.max(1, channels);
         int frames = interleaved.length / ch;

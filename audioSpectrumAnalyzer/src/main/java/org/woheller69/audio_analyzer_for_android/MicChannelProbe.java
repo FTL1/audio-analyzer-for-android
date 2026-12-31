@@ -124,6 +124,20 @@ public final class MicChannelProbe {
         return out;
     }
 
+    public static Attempt findConfig(List<Attempt> attempts, int source, int mask) {
+        if (attempts == null) return null;
+        for (Attempt a : attempts) {
+            if (a.ok && a.source == source && a.indexMask && a.mask == mask && a.channels >= 2) return a;
+        }
+        return null;
+    }
+
+    public static Attempt clapConfig(List<Attempt> attempts, int source) {
+        Attempt a = findConfig(attempts, source, 0xF);
+        if (a != null) return a;
+        return findConfig(attempts, source, 0x7);
+    }
+
     public static Attempt best(List<Attempt> attempts) {
         Attempt best = null;
         for (Attempt a : attempts) {
