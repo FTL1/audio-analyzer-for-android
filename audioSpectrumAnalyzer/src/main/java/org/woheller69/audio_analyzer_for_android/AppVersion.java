@@ -30,7 +30,7 @@ public final class AppVersion {
         ViewGroup content = activity.findViewById(android.R.id.content);
         if (content == null) return;
         TextView badge = new TextView(activity);
-        badge.setText(full());
+        badge.setText("DEV " + full());
         badge.setTextColor(Color.WHITE);
         badge.setTextSize(12);
         badge.setBackgroundColor(0xCC000000);
