@@ -75,6 +75,33 @@ public final class SessionStore {
                 + s.optLong("seconds") + "," + s.optString("version") + "\n";
     }
 
+    public static void writePdf(File f, JSONObject s) throws Exception {
+        android.graphics.pdf.PdfDocument doc = new android.graphics.pdf.PdfDocument();
+        android.graphics.pdf.PdfDocument.Page page = doc.startPage(
+                new android.graphics.pdf.PdfDocument.PageInfo.Builder(595, 842, 1).create());
+        android.graphics.Canvas c = page.getCanvas();
+        android.graphics.Paint p = new android.graphics.Paint();
+        p.setTextSize(14);
+        int y = 48;
+        String[] lines = {
+                "Infraharmonic Detector report",
+                s.optString("when") + "  " + s.optString("version"),
+                "Summary. " + s.optString("finding", "No strong source") + ". Confidence " + s.optString("confidence", "TBD") + ".",
+                String.format(Locale.US, "Frequency %.2f Hz", s.optDouble("hz")),
+                "Spectrum image is not stored in this session file.",
+                "Settings and calibration are listed in the HTML preview."
+        };
+        for (String line : lines) {
+            c.drawText(line, 40, y, p);
+            y += 28;
+        }
+        doc.finishPage(page);
+        java.io.FileOutputStream out = new java.io.FileOutputStream(f);
+        doc.writeTo(out);
+        out.close();
+        doc.close();
+    }
+
     static void writeText(File f, String text) throws Exception {
         FileOutputStream out = new FileOutputStream(f);
         out.write(text.getBytes(StandardCharsets.UTF_8));

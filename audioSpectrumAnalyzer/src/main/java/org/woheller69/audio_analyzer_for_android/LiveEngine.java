@@ -25,6 +25,7 @@ public final class LiveEngine implements SensorEventListener {
         public double[] db = new double[0];
         public double dbA = Double.NaN;
         public double dbG = Double.NaN;
+        public String weightLabel = "dB(A)";
         public double peakHz = Double.NaN;
         public double peakDb = Double.NaN;
         public String quality = "Waiting for microphone";
@@ -49,6 +50,11 @@ public final class LiveEngine implements SensorEventListener {
     private volatile long baroFirstNs;
     private volatile long baroLastNs;
     private volatile double baroHz;
+    private volatile String weighting = "Auto";
+
+    public void setWeighting(String weighting) {
+        this.weighting = weighting == null ? "Auto" : weighting;
+    }
 
     public LiveEngine(Context context, Listener listener) {
         this.context = context.getApplicationContext();
@@ -160,8 +166,17 @@ public final class LiveEngine implements SensorEventListener {
         }
         f.peakHz = f.freq[bestK];
         f.peakDb = f.db[bestK];
+        f.weightLabel = "Auto".equals(weighting) ? "dB(A)" : Weighting.unit(weighting);
         f.dbA = 20 * Math.log10(Math.sqrt(Math.max(powA, 1e-18)) / 32768.0);
         f.dbG = 20 * Math.log10(Math.sqrt(Math.max(powG, 1e-18)) / 32768.0);
+        if (!"Auto".equals(weighting) && !"G".equals(weighting)) {
+            double pow = 0;
+            for (int k = 1; k < bins; k++) {
+                double mag = Math.pow(10, f.db[k] / 20.0) * 32768.0;
+                pow += mag * mag * Math.pow(10, Weighting.apply(weighting, Math.max(f.freq[k], 1)) / 10.0);
+            }
+            f.dbA = 20 * Math.log10(Math.sqrt(Math.max(pow, 1e-18)) / 32768.0);
+        }
         f.clipping = peak > 32000;
         f.moved = Math.abs(accelMag - accelBase) > 1.6f;
         if (f.clipping) f.quality = "Quality: clipping";

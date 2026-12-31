@@ -335,7 +335,7 @@ public class ShellActivity extends AppCompatActivity implements LiveEngine.Liste
         finderReadout = Ui.text(this, finderText(), 14, Ui.TEXT, true);
         LinearLayout card = Ui.card(this);
         card.addView(finderReadout);
-        card.addView(Ui.text(this, "The 3 mics lie nearly in a line, so one heading gives two possible directions. Level change while turning: TBD.", 13, Ui.MUTED, false));
+        card.addView(Ui.text(this, coneNote(), 13, Ui.MUTED, false));
         page.addView(card);
         Button scan = Ui.button(this, "Mark this heading", true);
         scan.setOnClickListener(v -> markHeading());
@@ -347,9 +347,42 @@ public class ShellActivity extends AppCompatActivity implements LiveEngine.Liste
             finderReadout.setText(finderText());
         });
         page.addView(walk);
+        Button turn = Ui.button(this, "Turn to check the cone", false);
+        turn.setOnClickListener(v -> startTurnCheck());
+        page.addView(turn);
         scroll.addView(page);
         speak("Turn slowly. Keep the phone flat.");
         return scroll;
+    }
+
+    private double turnStartDb = Double.NaN;
+    private float turnStartHeading = Float.NaN;
+    private double resolvedBearing = Double.NaN;
+    private String coneConfidence = "TBD";
+
+    private String coneNote() {
+        if (Double.isNaN(resolvedBearing)) {
+            return "The 3 mics lie nearly in a line, so one heading gives two possible directions. Turn and watch the level to pick the end. Confidence " + coneConfidence + ".";
+        }
+        return String.format(Locale.US, "Resolved bearing %.0f deg from this phone. Confidence %s.", resolvedBearing, coneConfidence);
+    }
+
+    private void startTurnCheck() {
+        turnStartDb = last == null ? Double.NaN : last.peakDb;
+        turnStartHeading = heading;
+        speak("Turn slowly to your left. Keep the phone flat.");
+    }
+
+    private void finishTurnCheck() {
+        if (Double.isNaN(turnStartDb) || last == null || Float.isNaN(heading) || Float.isNaN(turnStartHeading)) return;
+        double turned = FinderMath.wrap(heading - turnStartHeading);
+        if (turned < 20 || turned > 340) return;
+        double delta = last.peakDb - turnStartDb;
+        double[] cone = FinderMath.cone(Double.isNaN(scanBestHeading) ? heading : scanBestHeading);
+        resolvedBearing = delta >= 0 ? cone[0] : cone[1];
+        coneConfidence = Math.abs(delta) >= 3 ? "Med" : "Low";
+        turnStartDb = Double.NaN;
+        if (finderReadout != null) finderReadout.setText(finderText());
     }
 
     private String finderText() {
@@ -388,16 +421,57 @@ public class ShellActivity extends AppCompatActivity implements LiveEngine.Liste
         mapPanel = new MapPanel();
         mapPanel.setLayoutParams(new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, Ui.dp(this, 280)));
         page.addView(mapPanel);
+        java.util.List<PhoneStore.Phone> phones = PhoneStore.load(this);
         LinearLayout info = Ui.card(this);
-        info.addView(Ui.text(this, "Location: Not fixed", 16, Ui.TEXT, false));
-        info.addView(Ui.text(this, "Need at least two phone positions before a bearing range or error ellipse can be drawn.", 13, Ui.MUTED, false));
-        info.addView(Ui.text(this, "Phones: this phone only. Letters A-D appear when those phones join.", 13, Ui.MUTED, false));
+        info.addView(Ui.text(this, mapSummary(phones), 14, Ui.TEXT, false));
         page.addView(info);
+        Button placeMode = Ui.button(this, "Place phones", false);
+        placeMode.setOnClickListener(v -> {
+            prefs.edit().putBoolean("placePhones", !prefs.getBoolean("placePhones", false)).apply();
+            showTab("Map");
+        });
+        page.addView(placeMode);
+        if (prefs.getBoolean("placePhones", false)) {
+            page.addView(Ui.text(this, "Tap the map to place the next phone. Manual placement works without GPS.", 12, Ui.MUTED, false));
+        }
         Button place = Ui.button(this, "Place next phone here", true);
-        place.setOnClickListener(v -> meshStatus.setText("Accuracy gain TBD"));
+        place.setOnClickListener(v -> meshStatus.setText(accuracyGain(phones)));
         page.addView(place);
-        page.addView(Ui.text(this, "Accuracy gain TBD", 12, Ui.DIM, false));
+        page.addView(Ui.text(this, accuracyGain(phones), 12, Ui.DIM, false));
         return page;
+    }
+
+    private String mapSummary(java.util.List<PhoneStore.Phone> phones) {
+        if (phones.size() < 3 || Double.isNaN(resolvedBearing)) {
+            return "Location: Not fixed\nBearing " + (Double.isNaN(resolvedBearing) ? "TBD" : String.format(Locale.US, "%.0f deg from Phone A", resolvedBearing))
+                    + "\nPhones placed: " + phones.size() + ". Error ellipse needs 3 phones and a bearing.";
+        }
+        AccuracyMath.Device[] d = PhoneStore.devices(phones);
+        double range = 49;
+        double sx = Math.sin(Math.toRadians(resolvedBearing)) * range;
+        double sy = Math.cos(Math.toRadians(resolvedBearing)) * range;
+        AccuracyMath.Estimate est = AccuracyMath.estimate(d, sx, sy, 343, last == null || Double.isNaN(last.peakHz) ? 7 : last.peakHz);
+        AccuracyMath.Bearing b = AccuracyMath.bearing(d, sx, sy, est);
+        boolean poor = !Double.isFinite(est.expectedM) || est.expectedM > 15 || b.farFieldOnly;
+        return String.format(Locale.US,
+                "%s\nDirection %.0f deg ± %.0f deg from Phone A\nEllipse about %.1f m",
+                poor ? "Location: Not fixed" : "Location: estimated",
+                FinderMath.wrap(b.bearingDeg), b.sigma95Deg, est.expectedM);
+    }
+
+    private String accuracyGain(java.util.List<PhoneStore.Phone> phones) {
+        if (phones.size() < 3 || Double.isNaN(resolvedBearing)) return "Accuracy gain TBD";
+        AccuracyMath.Device[] now = PhoneStore.devices(phones);
+        double sx = Math.sin(Math.toRadians(resolvedBearing)) * 49;
+        double sy = Math.cos(Math.toRadians(resolvedBearing)) * 49;
+        double f = last == null || Double.isNaN(last.peakHz) ? 7 : last.peakHz;
+        double before = AccuracyMath.estimate(now, sx, sy, 343, f).expectedM;
+        java.util.List<PhoneStore.Phone> next = new java.util.ArrayList<>(phones);
+        next.add(PhoneStore.nextSpot(phones));
+        double after = AccuracyMath.estimate(PhoneStore.devices(next), sx, sy, 343, f).expectedM;
+        if (!Double.isFinite(before) || !Double.isFinite(after) || before <= 0) return "Accuracy gain TBD";
+        return String.format(Locale.US, "Accuracy gain about %.0f percent if the next phone is placed at the marked spot.",
+                100.0 * (before - after) / before);
     }
 
     private View sessionsPage() {
@@ -466,7 +540,8 @@ public class ShellActivity extends AppCompatActivity implements LiveEngine.Liste
             File dir = SessionStore.dir(this);
             SessionStore.writeText(new File(dir, "report-" + s.optString("id") + ".html"), SessionStore.html(s));
             SessionStore.writeText(new File(dir, "report-" + s.optString("id") + ".csv"), SessionStore.csv(s));
-            meshStatus.setText("Report HTML and CSV written");
+            SessionStore.writePdf(new File(dir, "report-" + s.optString("id") + ".pdf"), s);
+            meshStatus.setText("Report PDF, HTML and CSV written");
         } catch (Exception e) {
             meshStatus.setText("Export failed");
         }
@@ -480,6 +555,17 @@ public class ShellActivity extends AppCompatActivity implements LiveEngine.Liste
         LinearLayout w = Ui.card(this);
         w.addView(Ui.text(this, "Weighting", 15, Ui.TEXT, false));
         w.addView(Ui.text(this, "Auto: G for infrasound, A for audible. Live shows both.", 12, Ui.MUTED, false));
+        LinearLayout wBtns = new LinearLayout(this);
+        for (String name : new String[] {"Auto", "Z", "A", "C", "G"}) {
+            Button b = Ui.button(this, name, name.equals(prefs.getString("weighting", "Auto")));
+            b.setOnClickListener(v -> {
+                prefs.edit().putString("weighting", name).apply();
+                if (engine != null) engine.setWeighting(name);
+                showTab("Settings");
+            });
+            wBtns.addView(b);
+        }
+        w.addView(wBtns);
         page.addView(w);
         LinearLayout r = Ui.card(this);
         r.addView(Ui.text(this, "Range preset at start", 15, Ui.TEXT, false));
@@ -549,10 +635,11 @@ public class ShellActivity extends AppCompatActivity implements LiveEngine.Liste
         last = frame;
         if (liveReadout != null && "Live".equals(tab) && !tableMode) {
             liveReadout.setText(String.format(Locale.US,
-                    "INFRASOUND   %.0f dB(G)\nAUDIBLE   %.0f dB(A)\nSTRONGEST   %s\nSeen by   Mic%s%s\nAuto weighting",
-                    frame.dbG, frame.dbA,
+                    "INFRASOUND   %.0f dB(G)\nAUDIBLE   %.0f %s\nSTRONGEST   %s\nSeen by   Mic%s%s\n%s weighting",
+                    frame.dbG, frame.dbA, frame.weightLabel,
                     Double.isNaN(frame.peakHz) ? "--" : String.format(Locale.US, "%.2f Hz", frame.peakHz),
-                    frame.baro ? "   Baro" : "", frame.accel ? "   Accel" : ""));
+                    frame.baro ? "   Baro" : "", frame.accel ? "   Accel" : "",
+                    prefs.getString("weighting", "Auto")));
             quality.setText(frame.quality + (frame.baro
                     ? String.format(Locale.US, "    barometer %.1f Hz", frame.baroHz) : "    barometer TBD"));
             spectrum.setBodyMode(!frame.moved && "Remove".equals(bodyMode) ? "Off" : bodyMode);
@@ -567,6 +654,7 @@ public class ShellActivity extends AppCompatActivity implements LiveEngine.Liste
 
     private void startEngine() {
         engine = new LiveEngine(this, this);
+        engine.setWeighting(prefs.getString("weighting", "Auto"));
         engine.start();
         sensors = (SensorManager) getSystemService(SENSOR_SERVICE);
         if (sensors != null) {
@@ -582,6 +670,7 @@ public class ShellActivity extends AppCompatActivity implements LiveEngine.Liste
         SensorManager.getRotationMatrixFromVector(rot, event.values);
         SensorManager.getOrientation(rot, orient);
         heading = (float) FinderMath.wrap(Math.toDegrees(orient[0]));
+        finishTurnCheck();
     }
 
     @Override public void onAccuracyChanged(Sensor sensor, int accuracy) {}
@@ -676,16 +765,49 @@ public class ShellActivity extends AppCompatActivity implements LiveEngine.Liste
         private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
         MapPanel() { super(ShellActivity.this); setBackgroundColor(Ui.SURFACE); }
         @Override protected void onDraw(Canvas c) {
+            java.util.List<PhoneStore.Phone> phones = PhoneStore.load(ShellActivity.this);
+            float cx = getWidth() / 2f;
+            float cy = getHeight() / 2f;
+            float scale = 4f;
             paint.setColor(Ui.LINE);
             paint.setStyle(Paint.Style.STROKE);
-            c.drawCircle(getWidth() / 2f, getHeight() / 2f, Math.min(getWidth(), getHeight()) / 3f, paint);
+            c.drawCircle(cx, cy, Math.min(getWidth(), getHeight()) / 3f, paint);
+            if (!Double.isNaN(resolvedBearing)) {
+                paint.setColor(0x55DCEFF6);
+                paint.setStyle(Paint.Style.FILL);
+                c.drawArc(cx - 90, cy - 90, cx + 90, cy + 90, (float) resolvedBearing - 15 - 90, 30, true, paint);
+            }
             paint.setStyle(Paint.Style.FILL);
-            paint.setColor(Ui.TEXT);
             paint.setTextSize(28);
-            c.drawText("A", getWidth() / 2f - 8, getHeight() / 2f, paint);
+            for (PhoneStore.Phone p : phones) {
+                float x = cx + (float) p.x * scale;
+                float y = cy - (float) p.y * scale;
+                paint.setColor(Ui.TEXT);
+                c.drawCircle(x, y, 10, paint);
+                c.drawText(p.letter, x + 12, y, paint);
+            }
+            if (phones.size() >= 3 && !Double.isNaN(resolvedBearing)) {
+                paint.setStyle(Paint.Style.STROKE);
+                paint.setColor(Ui.AMBER);
+                c.drawOval(cx - 40, cy - 18, cx + 40, cy + 18, paint);
+            }
+            paint.setStyle(Paint.Style.FILL);
             paint.setColor(Ui.DIM);
             paint.setTextSize(22);
-            c.drawText("No other phone positions", 16, getHeight() - 16, paint);
+            c.drawText(phones.size() < 2 ? "Only this phone is placed" : phones.size() + " phones", 16, getHeight() - 16, paint);
+        }
+
+        @Override public boolean onTouchEvent(android.view.MotionEvent e) {
+            if (e.getAction() != android.view.MotionEvent.ACTION_UP || !prefs.getBoolean("placePhones", false)) return true;
+            java.util.List<PhoneStore.Phone> phones = PhoneStore.load(ShellActivity.this);
+            PhoneStore.Phone p = new PhoneStore.Phone();
+            p.letter = String.valueOf((char) ('A' + phones.size()));
+            p.x = (e.getX() - getWidth() / 2f) / 4f;
+            p.y = (getHeight() / 2f - e.getY()) / 4f;
+            phones.add(p);
+            PhoneStore.save(ShellActivity.this, phones);
+            showTab("Map");
+            return true;
         }
     }
 
