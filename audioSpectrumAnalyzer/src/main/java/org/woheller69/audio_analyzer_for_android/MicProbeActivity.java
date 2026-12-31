@@ -84,11 +84,7 @@ public class MicProbeActivity extends AppCompatActivity implements SensorEventLi
         LinearLayout root = new LinearLayout(this);
         root.setOrientation(LinearLayout.VERTICAL);
         root.setBackgroundColor(Color.BLACK);
-        ViewCompat.setOnApplyWindowInsetsListener(root, (v, insets) -> {
-            Insets bars = insets.getInsets(WindowInsetsCompat.Type.systemBars() | WindowInsetsCompat.Type.displayCutout());
-            v.setPadding(24 + bars.left, 24 + bars.top, 24 + bars.right, 24 + bars.bottom);
-            return insets;
-        });
+        root.setPadding(24, 24, 24, 24);
 
         TextView title = new TextView(this);
         title.setText("Mic channel probe");
@@ -114,6 +110,18 @@ public class MicProbeActivity extends AppCompatActivity implements SensorEventLi
             begin();
         });
         root.addView(start);
+        Button pause = new Button(this);
+        pause.setText("Pause");
+        pause.setOnClickListener(v -> MicProbeService.paused = !MicProbeService.paused);
+        root.addView(pause);
+        Button restart = new Button(this);
+        restart.setText("Restart");
+        restart.setOnClickListener(v -> { MicProbeService.stopRequested = true; begin(); });
+        root.addView(restart);
+        Button stopBtn = new Button(this);
+        stopBtn.setText("Stop");
+        stopBtn.setOnClickListener(v -> MicProbeService.stopRequested = true);
+        root.addView(stopBtn);
 
         share = new Button(this);
         share.setText("Share report");

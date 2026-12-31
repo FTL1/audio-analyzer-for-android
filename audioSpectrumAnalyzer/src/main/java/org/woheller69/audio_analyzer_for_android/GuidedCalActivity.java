@@ -50,6 +50,7 @@ public class GuidedCalActivity extends AppCompatActivity implements SensorEventL
         root.addView(save);
         root.addView(skip);
         setContentView(root);
+        AppVersion.attach(this);
         showStep();
     }
 

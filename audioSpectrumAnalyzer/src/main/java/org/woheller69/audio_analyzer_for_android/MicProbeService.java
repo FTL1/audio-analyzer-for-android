@@ -57,6 +57,8 @@ public class MicProbeService extends Service implements SensorEventListener {
     static volatile String lastBody = "";
     static volatile int lastProgress;
     static volatile boolean lastDone;
+    static volatile boolean paused;
+    static volatile boolean stopRequested;
     static volatile String lastText = "";
     static volatile String lastJson = "";
 
@@ -78,6 +80,8 @@ public class MicProbeService extends Service implements SensorEventListener {
     @Override
     public int onStartCommand(Intent intent, int flags, int startId) {
         if (active) return START_STICKY;
+        paused = false;
+        stopRequested = false;
         active = true;
         startInForeground();
         acquireWake();
@@ -124,7 +128,7 @@ public class MicProbeService extends Service implements SensorEventListener {
             detail.append("Mic tests use ").append(unprocessed.name).append(" at ")
                     .append(unprocessed.sampleRate).append(" Hz.\n");
             detail.append(runClaps("UNPROCESSED", unprocessed));
-            detail.append(runMapping(unprocessed));
+            detail.append("Tap mapping removed. Clap timing maps the mics.\n");
             short[] noise = runNoise(unprocessed, detail);
             runSweep(unprocessed, noise, detail);
             runPressure(unprocessed, detail);
@@ -410,6 +414,8 @@ public class MicProbeService extends Service implements SensorEventListener {
 
     private void waitUnmuted() throws InterruptedException {
         while (cue != null && cue.muted()) Thread.sleep(20);
+        while (paused && !stopRequested) Thread.sleep(50);
+        if (stopRequested) throw new InterruptedException("stopped");
     }
 
     private void waitFaceDown() throws InterruptedException {

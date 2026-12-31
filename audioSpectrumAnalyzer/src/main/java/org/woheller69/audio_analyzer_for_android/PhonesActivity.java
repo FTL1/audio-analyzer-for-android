@@ -25,13 +25,16 @@ public class PhonesActivity extends AppCompatActivity implements SensorEventList
     private PressureChart chart;
     private SensorManager sensors;
     private final List<Float> pressure = new ArrayList<>();
+    private boolean liftArmed;
+    private Double liftZero;
+    private double liftSmooth = Double.NaN;
+    private final BaroMotion.Stream liftMotion = new BaroMotion.Stream();
 
     @Override protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
         LinearLayout root = new LinearLayout(this);
         root.setOrientation(LinearLayout.VERTICAL);
         root.setBackgroundColor(Ui.BG);
-        root.addView(Ui.text(this, "DEV " + AppVersion.full(), 12, 0xFFFFE2A0, true));
         ScrollView scroll = new ScrollView(this);
         LinearLayout page = new LinearLayout(this);
         page.setOrientation(LinearLayout.VERTICAL);
@@ -48,23 +51,38 @@ public class PhonesActivity extends AppCompatActivity implements SensorEventList
                 "Tone sweep 20 Hz to 24 kHz",
                 "Slow-pressure test",
                 "Barometer lift 1 m",
-                "Level with reference meter",
-                "Phone-to-phone match",
+                "Clap timing",
                 "Accelerometer gravity flip",
-                "Gyro turn"
+                "Gyro turn",
+                "Compass figure-8"
         };
+        String[] ids = {"noise", "sweep", "pressure", "lift", "clap", "gravity", "gyro", "figure8"};
         for (int i = 0; i < steps.length; i++) {
             LinearLayout row = Ui.card(this);
             row.addView(Ui.text(this, (i + 1) + "  " + steps[i], 15, Ui.TEXT, false));
-            row.addView(Ui.text(this, i < 4 ? "Uses the existing mic probe" : "Manual entry in Calibration", 12, Ui.MUTED, false));
+            row.addView(Ui.text(this, "Tap to run this test alone", 12, Ui.MUTED, false));
+            final String id = ids[i];
+            row.setOnClickListener(v -> {
+                Intent intent = new Intent(this, SingleTestActivity.class);
+                intent.putExtra("test", id);
+                startActivity(intent);
+            });
             page.addView(row);
         }
-        status = Ui.text(this, "Lift chart waits for the barometer.", 13, Ui.MUTED, true);
+        status = Ui.text(this, "Lift readout stays blank until Start.", 13, Ui.MUTED, true);
         page.addView(status);
         chart = new PressureChart();
         chart.setLayoutParams(new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, Ui.dp(this, 140)));
         page.addView(chart);
-        page.addView(Ui.button(this, "Start probe tests", true));
+        page.addView(Ui.button(this, "Start lift zero", true));
+        page.getChildAt(page.getChildCount() - 1).setOnClickListener(v -> {
+            liftArmed = true;
+            liftZero = null;
+            liftSmooth = Double.NaN;
+            pressure.clear();
+            status.setText("Lift zeroed. Change is from this start.");
+        });
+        page.addView(Ui.button(this, "Full wizard", false));
         page.getChildAt(page.getChildCount() - 1).setOnClickListener(v ->
                 startActivity(new Intent(this, MicProbeActivity.class)));
         page.addView(Ui.button(this, "Open calibration entry", false));
@@ -86,6 +104,10 @@ public class PhonesActivity extends AppCompatActivity implements SensorEventList
         sensors = (SensorManager) getSystemService(SENSOR_SERVICE);
         if (sensors != null) {
             Sensor p = sensors.getDefaultSensor(Sensor.TYPE_PRESSURE);
+            Sensor a = sensors.getDefaultSensor(Sensor.TYPE_ACCELEROMETER);
+            Sensor g = sensors.getDefaultSensor(Sensor.TYPE_GRAVITY);
+            if (a != null) sensors.registerListener(this, a, SensorManager.SENSOR_DELAY_GAME);
+            if (g != null) sensors.registerListener(this, g, SensorManager.SENSOR_DELAY_GAME);
             if (p != null) sensors.registerListener(this, p, SensorManager.SENSOR_DELAY_FASTEST);
             else status.setText("No barometer on this phone.");
         }
@@ -97,13 +119,23 @@ public class PhonesActivity extends AppCompatActivity implements SensorEventList
     }
 
     @Override public void onSensorChanged(SensorEvent event) {
-        if (event.sensor.getType() != Sensor.TYPE_PRESSURE) return;
-        pressure.add(event.values[0] * 100f);
+        if (event.sensor.getType() == Sensor.TYPE_ACCELEROMETER) {
+            liftMotion.onAccel(event.timestamp, event.values[0], event.values[1], event.values[2]);
+            return;
+        }
+        if (event.sensor.getType() == Sensor.TYPE_GRAVITY) {
+            liftMotion.setGravity(event.values[0], event.values[1], event.values[2]);
+            return;
+        }
+        if (event.sensor.getType() != Sensor.TYPE_PRESSURE || !liftArmed) return;
+        double pa = liftMotion.correct(event.values[0] * 100.0);
+        if (Double.isNaN(liftSmooth)) liftSmooth = pa;
+        else liftSmooth += 0.2 * (pa - liftSmooth);
+        if (liftZero == null) liftZero = liftSmooth;
+        pressure.add((float) (liftSmooth - liftZero));
         if (pressure.size() > 120) pressure.remove(0);
-        float first = pressure.get(0);
-        float now = pressure.get(pressure.size() - 1);
-        status.setText(String.format(Locale.US, "Pressure change %.1f Pa    expected 1 m step about %.1f Pa",
-                now - first, BaroMotion.paPerMetre(now, 15)));
+        status.setText(String.format(Locale.US, "Change from zero %.1f Pa    expected 1 m step about %.1f Pa",
+                liftSmooth - liftZero, BaroMotion.paPerMetre(liftSmooth, 15)));
         chart.set(pressure);
     }
 
