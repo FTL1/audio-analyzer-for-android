@@ -96,6 +96,7 @@ public class SensorPickerActivity extends AppCompatActivity {
         root.addView(scroll, new LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f));
         setContentView(root);
+        AppVersion.attach(this);
         rebuild();
     }
 

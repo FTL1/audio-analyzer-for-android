@@ -79,6 +79,10 @@ class SensorSampler implements SensorEventListener {
     private double lp0, lp1, lp2;
     private boolean lpInit;
     private long lastFilterNs = -1;
+    private boolean motionRemoval;
+    private final BaroMotion.Stream motion = new BaroMotion.Stream();
+    private Sensor motionAccel;
+    private Sensor motionGravity;
 
     SensorSampler(Context context, Kind kind, String axis, String gravityMode, RawSampleListener rawListener) {
         this.context = context.getApplicationContext();
@@ -175,6 +179,17 @@ class SensorSampler implements SensorEventListener {
             fail("Failed to register " + kind.name().toLowerCase(Locale.US) + " listener");
             stop();
             return false;
+        }
+        motionRemoval = kind == Kind.BAROMETER && android.preference.PreferenceManager
+                .getDefaultSharedPreferences(context).getBoolean("baroMotionRemoval", true);
+        if (motionRemoval) {
+            motionAccel = sensorManager.getDefaultSensor(Sensor.TYPE_ACCELEROMETER);
+            motionGravity = sensorManager.getDefaultSensor(Sensor.TYPE_GRAVITY);
+            if (motionGravity == null) motionGravity = sensorManager.getDefaultSensor(Sensor.TYPE_ROTATION_VECTOR);
+            if (motionAccel != null) sensorManager.registerListener(this, motionAccel, SensorManager.SENSOR_DELAY_FASTEST, handler);
+            if (motionGravity != null) sensorManager.registerListener(this, motionGravity, SensorManager.SENSOR_DELAY_GAME, handler);
+            Sensor temp = sensorManager.getDefaultSensor(Sensor.TYPE_AMBIENT_TEMPERATURE);
+            if (temp != null) sensorManager.registerListener(this, temp, SensorManager.SENSOR_DELAY_NORMAL, handler);
         }
 
         Log.i(TAG, String.format(Locale.US,
@@ -351,9 +366,29 @@ class SensorSampler implements SensorEventListener {
             return;
         }
         long ts = event.timestamp;
+        if (motionRemoval && event.sensor.getType() != Sensor.TYPE_PRESSURE) {
+            int type = event.sensor.getType();
+            if (type == Sensor.TYPE_GRAVITY) {
+                motion.setGravity(event.values[0], event.values[1], event.values[2]);
+            } else if (type == Sensor.TYPE_ROTATION_VECTOR) {
+                float[] rot = new float[9];
+                SensorManager.getRotationMatrixFromVector(rot, event.values);
+                motion.setGravity(rot[6] * SensorManager.GRAVITY_EARTH,
+                        rot[7] * SensorManager.GRAVITY_EARTH,
+                        rot[8] * SensorManager.GRAVITY_EARTH);
+            } else if (type == Sensor.TYPE_ACCELEROMETER) {
+                motion.onAccel(ts, event.values[0], event.values[1], event.values[2]);
+            } else if (type == Sensor.TYPE_AMBIENT_TEMPERATURE) {
+                motion.setTemperatureC(event.values[0]);
+            }
+            return;
+        }
         float v0 = event.values[0];
         float v1 = event.values.length > 1 ? event.values[1] : 0f;
         float v2 = event.values.length > 2 ? event.values[2] : 0f;
+        if (motionRemoval && kind == Kind.BAROMETER) {
+            v0 = (float) (motion.correct(v0 * 100.0) / 100.0);
+        }
 
         float p0 = v0, p1 = v1, p2 = v2;
         if (highPass) {

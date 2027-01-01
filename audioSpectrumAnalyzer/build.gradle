@@ -5,12 +5,26 @@ android {
     namespace 'org.woheller69.audio_analyzer_for_android'
     android.buildFeatures.buildConfig true
 
+    def runNumber = (System.getenv("GITHUB_RUN_NUMBER") ?: "0").toInteger()
+    def gitSha = "unknown"
+    try {
+        gitSha = ["git", "rev-parse", "--short", "HEAD"].execute(null, rootProject.projectDir).text.trim()
+    } catch (Exception ignored) {
+    }
+    def buildDate = new Date().format("yyyy-MM-dd", TimeZone.getTimeZone("UTC"))
+    def computedCode = runNumber > 0 ? runNumber : 1
+    def computedName = "0.6." + runNumber
+
     defaultConfig {
         applicationId "org.ftl1.infraharmonic"
         minSdkVersion 14
+        multiDexEnabled true
         targetSdk 35
-        versionCode 340
-        versionName "3.4-fusion"
+        versionCode computedCode
+        versionName computedName
+        buildConfigField "String", "GIT_SHA", "\"${gitSha}\""
+        buildConfigField "String", "BUILD_DATE", "\"${buildDate}\""
+        testInstrumentationRunner "androidx.test.runner.AndroidJUnitRunner"
     }
 
     compileOptions {
@@ -18,7 +32,21 @@ android {
         targetCompatibility JavaVersion.VERSION_1_8
     }
 
+    // Shared debug key so local builds and every CI run install over each other.
+    // This is a development debug key, not a release key.
+    signingConfigs {
+        debug {
+            storeFile file("infraharmonic-debug.keystore")
+            storePassword "android"
+            keyAlias "infraharmonic-debug"
+            keyPassword "android"
+        }
+    }
+
     buildTypes {
+        debug {
+            signingConfig signingConfigs.debug
+        }
         release {
             shrinkResources true
             minifyEnabled true
@@ -28,7 +56,7 @@ android {
 
     applicationVariants.configureEach { variant ->
         variant.outputs.configureEach { output ->
-            outputFileName = "infraharmonic-detector-${variant.buildType.name}.apk"
+            outputFileName = "infraharmonic-detector-${variant.versionName}-${variant.buildType.name}.apk"
         }
     }
 
@@ -41,8 +69,20 @@ android {
 dependencies {
     implementation project(':FFTLibrary')
     implementation 'androidx.legacy:legacy-support-v4:1.0.0'
+    implementation 'androidx.multidex:multidex:2.0.1'
     implementation 'androidx.appcompat:appcompat:1.6.1'  //1.7.1 requires minSDK 21
     implementation 'androidx.preference:preference:1.2.1'
     implementation 'com.github.woheller69:FreeDroidWarn:V1.10'
+    implementation 'org.osmdroid:osmdroid-android:6.1.18'
+    implementation 'com.google.zxing:core:3.5.3'
+    implementation('com.github.wendykierp:JTransforms:3.1') {
+        exclude group: 'org.apache.commons', module: 'commons-math3'
+    }
+    implementation 'com.github.KalebKE:FSensor:v2.2'
+    implementation 'be.tarsos.dsp:core:2.5'
     testImplementation 'junit:junit:4.13.2'
+    androidTestImplementation 'androidx.test.ext:junit:1.1.5'
+    androidTestImplementation 'androidx.test:runner:1.5.2'
+    androidTestImplementation 'androidx.test:rules:1.5.0'
+    androidTestImplementation 'androidx.test.espresso:espresso-core:3.5.1'
 }

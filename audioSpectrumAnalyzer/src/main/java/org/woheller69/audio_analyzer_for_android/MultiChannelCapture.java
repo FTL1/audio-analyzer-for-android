@@ -125,6 +125,12 @@ class MultiChannelCapture implements SensorEventListener {
     private boolean[] have = new boolean[N_CH];
     private long nextGridNs = -1;
     private long elapsedMinusNano;
+    private final SensorTimebase timebase = new SensorTimebase();
+    private com.kircherelectronics.fsensor.filter.gyroscope.fusion.complementary.OrientationFusedComplementary orientationFusion;
+    private com.kircherelectronics.fsensor.linearacceleration.LinearAccelerationFusion linearFusion;
+    private final float[] fusionAccel = new float[3];
+    private final float[] fusionMag = new float[3];
+    private final float[] fusionGyro = new float[3];
 
     private double lpAx, lpAy, lpAz, lpGx, lpGy, lpGz, lpBaro;
     private double lpMx, lpMy, lpMz, lpUMx, lpUMy, lpUMz, lpTemp, lpLight;
@@ -134,6 +140,9 @@ class MultiChannelCapture implements SensorEventListener {
     private double magAMean, magGMean, magMMean, magUAMean, magUGMean;
     private boolean magInit;
     private boolean tempCompensate;
+    private boolean motionRemoval;
+    private final BaroMotion.Stream motion = new BaroMotion.Stream();
+    private boolean motionAccelRegistered;
     private boolean useUsbMic;
     private boolean stereoMic;
     private int micChannels = 1;
@@ -195,6 +204,13 @@ class MultiChannelCapture implements SensorEventListener {
                 register(accel, handler);
                 anySensor = true;
             }
+            // FSensor complementary fusion needs gyro and magnetometer even if those channels are off.
+            Sensor gyroForFusion = sensorManager.getDefaultSensor(Sensor.TYPE_GYROSCOPE);
+            Sensor magForFusion = sensorManager.getDefaultSensor(Sensor.TYPE_MAGNETIC_FIELD);
+            if (gyroForFusion != null) register(gyroForFusion, handler);
+            if (magForFusion != null) register(magForFusion, handler);
+            orientationFusion = new com.kircherelectronics.fsensor.filter.gyroscope.fusion.complementary.OrientationFusedComplementary();
+            linearFusion = new com.kircherelectronics.fsensor.linearacceleration.LinearAccelerationFusion(orientationFusion);
         }
         if (enabled[CH_GX] || enabled[CH_GY] || enabled[CH_GZ] || enabled[CH_GMAG]) {
             Sensor gyro = sensorManager.getDefaultSensor(Sensor.TYPE_GYROSCOPE);
@@ -208,6 +224,20 @@ class MultiChannelCapture implements SensorEventListener {
             if (baro != null) {
                 register(baro, handler);
                 anySensor = true;
+            }
+            motionRemoval = android.preference.PreferenceManager
+                    .getDefaultSharedPreferences(context).getBoolean("baroMotionRemoval", true);
+            if (motionRemoval) {
+                Sensor rawAccel = sensorManager.getDefaultSensor(Sensor.TYPE_ACCELEROMETER);
+                if (rawAccel != null) {
+                    register(rawAccel, handler);
+                    motionAccelRegistered = true;
+                }
+                Sensor grav = sensorManager.getDefaultSensor(Sensor.TYPE_GRAVITY);
+                if (grav == null) grav = sensorManager.getDefaultSensor(Sensor.TYPE_ROTATION_VECTOR);
+                if (grav != null) register(grav, handler);
+                Sensor tempForRho = sensorManager.getDefaultSensor(Sensor.TYPE_AMBIENT_TEMPERATURE);
+                if (tempForRho != null) register(tempForRho, handler);
             }
         }
         if (anyEnabled(CH_MX, CH_MY, CH_MZ, CH_MMAG)) {
@@ -495,10 +525,23 @@ class MultiChannelCapture implements SensorEventListener {
     @Override
     public void onSensorChanged(SensorEvent event) {
         if (!running || event == null || event.values == null) return;
-        long ts = event.timestamp; // elapsedRealtimeNanos
+        long ts = timebase.toElapsedRealtimeNanos(event.timestamp);
         int type = event.sensor.getType();
+        if (type == Sensor.TYPE_GRAVITY) {
+            motion.setGravity(event.values[0], event.values[1], event.values[2]);
+            return;
+        }
+        if (type == Sensor.TYPE_ROTATION_VECTOR && motionRemoval) {
+            float[] rot = new float[9];
+            SensorManager.getRotationMatrixFromVector(rot, event.values);
+            motion.setGravity(rot[6] * SensorManager.GRAVITY_EARTH,
+                    rot[7] * SensorManager.GRAVITY_EARTH,
+                    rot[8] * SensorManager.GRAVITY_EARTH);
+            return;
+        }
         if (type == Sensor.TYPE_PRESSURE) {
             float hpa = event.values[0];
+            if (motionRemoval) hpa = (float) (motion.correct(hpa * 100.0) / 100.0);
             highPassBaro(ts, hpa);
             double pa = (hpa - lpBaro) * 100.0;
             if (tempCompensate) {
@@ -510,6 +553,7 @@ class MultiChannelCapture implements SensorEventListener {
         }
         if (type == Sensor.TYPE_AMBIENT_TEMPERATURE) {
             float c = event.values[0];
+            if (motionRemoval) motion.setTemperatureC(c);
             double dt = filterDt(ts);
             double alpha = dt / (1.0 / (2 * Math.PI * 0.02) + dt);
             lpTemp += alpha * (c - lpTemp);
@@ -577,6 +621,18 @@ class MultiChannelCapture implements SensorEventListener {
             pushChannel(CH_UAMAG, ts, mag - magUAMean);
             return;
         }
+        if (type == Sensor.TYPE_MAGNETIC_FIELD && orientationFusion != null) {
+            fusionMag[0] = event.values[0];
+            fusionMag[1] = event.values[1];
+            fusionMag[2] = event.values[2];
+            // Magnetometer is applied on the next gyroscope fusion step.
+        }
+        if (type == Sensor.TYPE_GYROSCOPE && orientationFusion != null) {
+            fusionGyro[0] = event.values[0];
+            fusionGyro[1] = event.values[1];
+            fusionGyro[2] = event.values[2];
+            orientationFusion.calculateFusedOrientation(fusionGyro, ts, fusionAccel, fusionMag);
+        }
         if (type == Sensor.TYPE_GYROSCOPE) {
             highPassGyro(ts, x, y, z);
             x -= lpGx; y -= lpGy; z -= lpGz;
@@ -589,7 +645,24 @@ class MultiChannelCapture implements SensorEventListener {
             magGMean += 0.01 * (mag - magGMean);
             pushChannel(CH_GMAG, ts, mag - magGMean);
         } else if (type == Sensor.TYPE_ACCELEROMETER || type == Sensor.TYPE_LINEAR_ACCELERATION) {
-            if (!"linear".equals(gravityMode) || type == Sensor.TYPE_ACCELEROMETER) {
+            if (motionRemoval && type == Sensor.TYPE_ACCELEROMETER) {
+                motion.onAccel(ts, event.values[0], event.values[1], event.values[2]);
+            }
+            boolean fusionAccelOn = enabled[CH_AX] || enabled[CH_AY] || enabled[CH_AZ] || enabled[CH_AMAG];
+            if (!fusionAccelOn) return;
+            if ("linear".equals(gravityMode) && type == Sensor.TYPE_ACCELEROMETER
+                    && linearFusion == null
+                    && sensorManager.getDefaultSensor(Sensor.TYPE_LINEAR_ACCELERATION) != null) {
+                return;
+            }
+            if (linearFusion != null && type == Sensor.TYPE_ACCELEROMETER) {
+                fusionAccel[0] = x; fusionAccel[1] = y; fusionAccel[2] = z;
+                // Orientation is updated on the gyroscope sample.
+                float[] lin = linearFusion.filter(fusionAccel);
+                if (lin != null && lin.length >= 3) {
+                    x = lin[0]; y = lin[1]; z = lin[2];
+                }
+            } else if (!"linear".equals(gravityMode) || type == Sensor.TYPE_ACCELEROMETER) {
                 highPassAccel(ts, x, y, z);
                 x -= lpAx; y -= lpAy; z -= lpAz;
             }

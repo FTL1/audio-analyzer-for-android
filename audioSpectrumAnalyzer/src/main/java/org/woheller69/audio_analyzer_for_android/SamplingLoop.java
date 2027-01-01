@@ -234,6 +234,21 @@ class SamplingLoop extends Thread {
                 String.format("  nFFTAverage     : %d\n", analyzerParam.nFFTAverage));
         analyzerParam.sampleRate = record.getSampleRate();
 
+        if (android.os.Build.VERSION.SDK_INT >= 23) {
+            android.media.AudioManager am = (android.media.AudioManager) activity.getSystemService(android.content.Context.AUDIO_SERVICE);
+            if (am != null) {
+                for (android.media.AudioDeviceInfo d : am.getDevices(android.media.AudioManager.GET_DEVICES_INPUTS)) {
+                    int t = d.getType();
+                    if (t == android.media.AudioDeviceInfo.TYPE_USB_DEVICE
+                            || t == android.media.AudioDeviceInfo.TYPE_USB_HEADSET
+                            || t == android.media.AudioDeviceInfo.TYPE_USB_ACCESSORY) {
+                        record.setPreferredDevice(d);
+                        break;
+                    }
+                }
+            }
+        }
+
         if (record.getState() == AudioRecord.STATE_UNINITIALIZED) {
             Log.e(TAG, "SamplingLoop::run(): Fail to initialize AudioRecord()");
             activity.analyzerViews.notifyToast("Fail to initialize recorder.");
@@ -245,7 +260,7 @@ class SamplingLoop extends Thread {
         int numOfReadShort;
 
         stft = new STFT(analyzerParam);
-        stft.setAWeighting(analyzerParam.isAWeighting);
+        stft.setWeighting(analyzerParam.weighting);
         if (spectrumDBcopy == null || spectrumDBcopy.length != analyzerParam.fftLen/2+1) {
             spectrumDBcopy = new double[analyzerParam.fftLen/2+1];
         }
@@ -662,8 +677,12 @@ class SamplingLoop extends Thread {
     }
 
     void setAWeighting(boolean isAWeighting) {
+        setWeighting(isAWeighting ? "A" : "Z");
+    }
+
+    void setWeighting(String weighting) {
         if (stft != null) {
-            stft.setAWeighting(isAWeighting);
+            stft.setWeighting(weighting);
         }
     }
 

@@ -132,6 +132,7 @@ public class AnalyzerActivity extends AppCompatActivity
 
         FreeDroidWarn.showWarningOnUpgrade(this, BuildConfig.VERSION_CODE);
         if (GithubStar.shouldShowStarDialog(this)) GithubStar.starDialog(this,"https://github.com/woheller69/audio-analyzer-for-android");
+        AppVersion.attach(this);
     }
 
     /**
@@ -317,11 +318,26 @@ public class AnalyzerActivity extends AppCompatActivity
         } else if (itemId == R.id.menu_calibration) {
             selectFile(REQUEST_CALIB_LOAD);
             return true;
+        } else if (itemId == R.id.menu_levelcal) {
+            startActivity(new Intent(this, CalibrationActivity.class));
+            return true;
+        } else if (itemId == R.id.menu_micprobe) {
+            startActivity(new Intent(this, MicProbeActivity.class));
+            return true;
         } else if (itemId == R.id.menu_harmonics) {
             showHarmonicFamilies();
             return true;
         } else if (itemId == R.id.menu_sensors) {
             startActivity(new Intent(this, SensorPickerActivity.class));
+            return true;
+        } else if (itemId == R.id.menu_session) {
+            startActivity(new Intent(this, SessionMapActivity.class));
+            return true;
+        } else if (itemId == R.id.menu_visual) {
+            startActivity(new Intent(this, VisualModeActivity.class));
+            return true;
+        } else if (itemId == R.id.menu_queue) {
+            startActivity(new Intent(this, QueueActivity.class));
             return true;
         } else {
             return super.onOptionsItemSelected(item);
@@ -412,10 +428,10 @@ public class AnalyzerActivity extends AppCompatActivity
         analyzerParam.fftLen       = sharedPref.getInt("button_fftlen",      1024);
         analyzerParam.nFFTAverage  = sharedPref.getInt("button_average",        1);
         // toggle-buttons
-        analyzerParam.isAWeighting = sharedPref.getBoolean("dbA", false);
-        if (analyzerParam.isAWeighting) {
-            ((SelectorText) findViewById(R.id.dbA)).nextValue();
-        }
+        analyzerParam.weighting = sharedPref.getString("weighting", sharedPref.getBoolean("dbA", false) ? "A" : "Z");
+        analyzerParam.isAWeighting = !"Z".equals(analyzerParam.weighting);
+        SelectorText dbSel = (SelectorText) findViewById(R.id.dbA);
+        if (dbSel != null) dbSel.setValue(analyzerParam.weighting);
         boolean isSpam = sharedPref.getBoolean("spectrum_spectrogram_mode", true);
         if (!isSpam) {
             ((SelectorText) findViewById(R.id.spectrum_spectrogram_mode)).nextValue();
@@ -882,7 +898,7 @@ public class AnalyzerActivity extends AppCompatActivity
         fusionOverlayLabels = labels;
         StringBuilder sb = new StringBuilder();
         sb.append(String.format(java.util.Locale.US,
-                "UNCALIBRATED fusion  grid %.1f Hz  Nyquist %.1f Hz  mic<20 Hz weak\n", fs, fs / 2.0));
+                "%s fusion  grid %.1f Hz  Nyquist %.1f Hz  mic<20 Hz weak\n", CalibrationStore.badge(this), fs, fs / 2.0));
         if (pair != null) {
             sb.append(String.format(java.util.Locale.US,
                     "pair lag %.3f s  corr %.2f  cancel %.1f dB  scale %.3f",
@@ -890,13 +906,23 @@ public class AnalyzerActivity extends AppCompatActivity
         }
         fusionSummary = sb.toString();
         StringBuilder fam = new StringBuilder();
-        fam.append("UNCALIBRATED harmonic families. Artefact flags are TBD heuristics, not certainty.\n\n");
+        fam.append(CalibrationStore.badge(this)).append(" harmonic families. Artefact flags are TBD heuristics, not certainty.\n\n");
         if (families == null || families.isEmpty()) {
             fam.append("No families yet.");
         } else {
+            java.util.ArrayList<SourceId.Peak> peaks = new java.util.ArrayList<>();
             for (FusionMath.HarmonicFamily f : families) {
                 fam.append(FusionMath.formatFamily(f, labels)).append("\n");
+                if (f.harmonicsHz != null) {
+                    for (int i = 0; i < f.harmonicsHz.length; i++) {
+                        double db = f.relativeAmpDb != null && i < f.relativeAmpDb.length ? f.relativeAmpDb[i] : 10;
+                        peaks.add(new SourceId.Peak(f.harmonicsHz[i], db));
+                    }
+                }
             }
+            SourceId.Result id = SourceId.classify(peaks, 60, false, false);
+            fam.append(String.format(java.util.Locale.US, "\nSource: %s  confidence %.2f\n%s\n",
+                    id.label, id.confidence, id.evidence == null ? "" : id.evidence));
         }
         fusionFamiliesText = fam.toString();
     }
@@ -1071,10 +1097,20 @@ public class AnalyzerActivity extends AppCompatActivity
             editor.apply();
             return false;
         } else if (itemId == R.id.dbA) {
-            analyzerParam.isAWeighting = !value.equals("dB");
-            if (samplingThread != null) {
-                samplingThread.setAWeighting(analyzerParam.isAWeighting);
+            if ("A".equals(value) || value.contains("(A)")) analyzerParam.weighting = "A";
+            else if ("C".equals(value) || value.contains("(C)")) analyzerParam.weighting = "C";
+            else if ("G".equals(value) || value.contains("(G)")) analyzerParam.weighting = "G";
+            else analyzerParam.weighting = "Z";
+            double nyquist = analyzerParam.sampleRate / 2.0;
+            String effective = Weighting.effective(analyzerParam.weighting, 0, nyquist);
+            if (!effective.equals(analyzerParam.weighting) && ("A".equals(analyzerParam.weighting) || "C".equals(analyzerParam.weighting))) {
+                Toast.makeText(this, "A and C apply from 10 Hz to 20 kHz. Bins outside that band stay unweighted.", Toast.LENGTH_LONG).show();
             }
+            analyzerParam.isAWeighting = !"Z".equals(analyzerParam.weighting);
+            if (samplingThread != null) {
+                samplingThread.setWeighting(analyzerParam.weighting);
+            }
+            editor.putString("weighting", analyzerParam.weighting);
             editor.putBoolean("dbA", analyzerParam.isAWeighting);
             editor.apply();
             return false;

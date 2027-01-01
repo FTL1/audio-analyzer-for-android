@@ -50,6 +50,7 @@ class FusionCsvWriter {
         famPath = new File(dir, "fusion_families_" + now + ".csv");
         try {
             raw = new BufferedWriter(new FileWriter(rawPath));
+            raw.write("# " + AppVersion.full() + "\n");
             raw.write("# uncalibrated multi-sensor fusion log; timestamps elapsedRealtimeNanos\n");
             raw.write("# mic below ~20 Hz is weak on Android\n");
             raw.write("timestamp_ns,elapsed_s");
@@ -88,6 +89,7 @@ class FusionCsvWriter {
         if (famPath == null) return;
         try {
             BufferedWriter w = new BufferedWriter(new FileWriter(famPath));
+            w.write("# " + AppVersion.full() + "\n");
             w.write("fundamental_hz,harmonics_hz,sensors,mean_coherence,artefact_tbd,confidence,badge,uncertainty_hz,zone\n");
             if (families != null) {
                 for (FusionMath.HarmonicFamily fam : families) {
