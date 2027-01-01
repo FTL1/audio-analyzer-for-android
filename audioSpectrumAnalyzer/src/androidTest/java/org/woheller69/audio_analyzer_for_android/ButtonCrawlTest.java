@@ -10,8 +10,6 @@ import androidx.test.core.app.ActivityScenario;
 import androidx.test.ext.junit.runners.AndroidJUnit4;
 import androidx.test.platform.app.InstrumentationRegistry;
 import androidx.test.rule.GrantPermissionRule;
-import androidx.test.runner.lifecycle.ActivityLifecycleMonitorRegistry;
-import androidx.test.runner.lifecycle.Stage;
 
 import org.junit.Before;
 import org.junit.Rule;
@@ -96,21 +94,33 @@ public class ButtonCrawlTest {
             if (button == null) break;
             seen.add(key);
             progressed = true;
-            String before = UiCrawl.dump(activity);
+            final View clickTarget = button;
+            scenario.onActivity(a -> {
+                clickTarget.requestRectangleOnScreen(
+                        new android.graphics.Rect(0, 0, clickTarget.getWidth(), clickTarget.getHeight()), true);
+            });
+            String before = UiCrawl.windowDump();
+            if (before.isEmpty()) before = UiCrawl.dump(activity);
             long t0 = SystemClock.elapsedRealtime();
-            UiCrawl.click(button);
+            UiCrawl.click(clickTarget);
             long dt = SystemClock.elapsedRealtime() - t0;
             assertTrue(screen + " " + key + " blocked the UI for " + dt + " ms", dt < 5000);
-            scenario.onActivity(ref::set);
-            activity = ref.get();
-            assertTrue(screen + " activity died after " + key, activity != null && !activity.isFinishing());
-            boolean navigated = navigatedAway(activity);
-            String after = UiCrawl.dump(activity);
-            assertTrue(screen + " button did nothing: " + key, navigated || !before.equals(after));
-            if (navigated) {
+            String after = before;
+            boolean changed = false;
+            for (int i = 0; i < 20 && !changed; i++) {
+                after = UiCrawl.windowDump();
+                if (after.isEmpty()) after = UiCrawl.dump(activity);
+                changed = !before.equals(after);
+                if (!changed) SystemClock.sleep(100);
+            }
+            assertTrue(screen + " button did nothing: " + key, changed);
+            if (!UiCrawl.windowDump().contains(screenMarker(screen))) {
                 InstrumentationRegistry.getInstrumentation().sendKeyDownUpSync(android.view.KeyEvent.KEYCODE_BACK);
                 UiCrawl.idle();
             }
+            scenario.onActivity(ref::set);
+            activity = ref.get();
+            assertTrue(screen + " activity died after " + key, activity != null && !activity.isFinishing());
             if (after.contains("Direction TBD") && after.contains("Stop")) {
                 scenario.onActivity(a -> {
                     for (View v : UiCrawl.clickables(a)) {
@@ -135,14 +145,14 @@ public class ButtonCrawlTest {
         UiCrawl.idle();
     }
 
-    private boolean navigatedAway(Activity original) {
-        AtomicReference<Boolean> away = new AtomicReference<>(false);
-        InstrumentationRegistry.getInstrumentation().runOnMainSync(() -> {
-            for (Activity resumed : ActivityLifecycleMonitorRegistry.getInstance().getActivitiesInStage(Stage.RESUMED)) {
-                if (resumed != original) away.set(true);
-            }
-        });
-        return Boolean.TRUE.equals(away.get());
+    private String screenMarker(String screen) {
+        if ("Phones".equals(screen)) return "Phones and calibration";
+        if ("Guided".equals(screen)) return "Save and continue";
+        if ("noise".equals(screen) || "sweep".equals(screen) || "pressure".equals(screen) || "lift".equals(screen)
+                || "clap".equals(screen) || "gravity".equals(screen) || "gyro".equals(screen) || "figure8".equals(screen)) {
+            return "Restart";
+        }
+        return "Infraharmonic Detector";
     }
 
     private boolean skip(String key) {

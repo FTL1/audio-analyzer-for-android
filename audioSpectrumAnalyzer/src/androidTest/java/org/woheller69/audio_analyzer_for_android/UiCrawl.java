@@ -31,6 +31,14 @@ final class UiCrawl {
         return out;
     }
 
+    static String windowDump() {
+        android.view.accessibility.AccessibilityNodeInfo root =
+                InstrumentationRegistry.getInstrumentation().getUiAutomation().getRootInActiveWindow();
+        StringBuilder sb = new StringBuilder();
+        dumpNode(root, sb);
+        return sb.toString();
+    }
+
     static String dump(Activity activity) {
         StringBuilder sb = new StringBuilder();
         dumpWalk(activity.getWindow().getDecorView(), sb);
@@ -64,6 +72,13 @@ final class UiCrawl {
             ViewGroup g = (ViewGroup) v;
             for (int i = 0; i < g.getChildCount(); i++) walk(g.getChildAt(i), out);
         }
+    }
+
+    private static void dumpNode(android.view.accessibility.AccessibilityNodeInfo node, StringBuilder sb) {
+        if (node == null) return;
+        if (node.getText() != null) sb.append(node.getText()).append(';');
+        if (node.getContentDescription() != null) sb.append(node.getContentDescription()).append(';');
+        for (int i = 0; i < node.getChildCount(); i++) dumpNode(node.getChild(i), sb);
     }
 
     private static void dumpWalk(View v, StringBuilder sb) {
