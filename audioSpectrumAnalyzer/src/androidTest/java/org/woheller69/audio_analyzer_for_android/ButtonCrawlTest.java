@@ -10,6 +10,8 @@ import androidx.test.core.app.ActivityScenario;
 import androidx.test.ext.junit.runners.AndroidJUnit4;
 import androidx.test.platform.app.InstrumentationRegistry;
 import androidx.test.rule.GrantPermissionRule;
+import androidx.test.runner.lifecycle.ActivityLifecycleMonitorRegistry;
+import androidx.test.runner.lifecycle.Stage;
 
 import org.junit.Before;
 import org.junit.Rule;
@@ -73,14 +75,14 @@ public class ButtonCrawlTest {
 
     private void crawl(ActivityScenario<?> scenario, String screen) {
         Set<String> seen = new HashSet<>();
-        AtomicReference<Activity> ref = new AtomicReference<>();
-        scenario.onActivity(ref::set);
-        Activity activity = ref.get();
+        AtomicReference<Activity> start = new AtomicReference<>();
+        scenario.onActivity(start::set);
+        Activity expected = start.get();
+        Activity activity = waitResumed(expected, screen);
         boolean progressed = true;
         while (progressed) {
             progressed = false;
-            scenario.onActivity(ref::set);
-            activity = ref.get();
+            activity = waitResumed(expected, screen);
             List<View> buttons = UiCrawl.clickables(activity);
             View button = null;
             String key = "";
@@ -95,12 +97,11 @@ public class ButtonCrawlTest {
             seen.add(key);
             progressed = true;
             final View clickTarget = button;
-            scenario.onActivity(a -> {
-                clickTarget.requestRectangleOnScreen(
-                        new android.graphics.Rect(0, 0, clickTarget.getWidth(), clickTarget.getHeight()), true);
-            });
+            final Activity host = activity;
+            InstrumentationRegistry.getInstrumentation().runOnMainSync(() -> clickTarget.requestRectangleOnScreen(
+                    new android.graphics.Rect(0, 0, clickTarget.getWidth(), clickTarget.getHeight()), true));
             String before = UiCrawl.windowDump();
-            if (before.isEmpty()) before = UiCrawl.dump(activity);
+            if (before.isEmpty()) before = UiCrawl.dump(host);
             long t0 = SystemClock.elapsedRealtime();
             UiCrawl.click(clickTarget);
             long dt = SystemClock.elapsedRealtime() - t0;
@@ -109,27 +110,63 @@ public class ButtonCrawlTest {
             boolean changed = false;
             for (int i = 0; i < 20 && !changed; i++) {
                 after = UiCrawl.windowDump();
-                if (after.isEmpty()) after = UiCrawl.dump(activity);
+                if (after.isEmpty()) after = UiCrawl.dump(host);
                 changed = !before.equals(after);
                 if (!changed) SystemClock.sleep(100);
             }
             assertTrue(screen + " button did nothing: " + key, changed);
-            if (!UiCrawl.windowDump().contains(screenMarker(screen))) {
+            if (leftScreen(host)) {
                 InstrumentationRegistry.getInstrumentation().sendKeyDownUpSync(android.view.KeyEvent.KEYCODE_BACK);
                 UiCrawl.idle();
             }
-            scenario.onActivity(ref::set);
-            activity = ref.get();
+            activity = waitResumed(expected, screen);
             assertTrue(screen + " activity died after " + key, activity != null && !activity.isFinishing());
             if (after.contains("Direction TBD") && after.contains("Stop")) {
-                scenario.onActivity(a -> {
-                    for (View v : UiCrawl.clickables(a)) {
+                final Activity table = activity;
+                InstrumentationRegistry.getInstrumentation().runOnMainSync(() -> {
+                    for (View v : UiCrawl.clickables(table)) {
                         if ("Stop".equals(UiCrawl.label(v))) v.performClick();
                     }
                 });
                 UiCrawl.idle();
             }
         }
+    }
+
+    private Activity waitResumed(Activity expected, String screen) {
+        long end = SystemClock.elapsedRealtime() + 4000;
+        while (SystemClock.elapsedRealtime() < end) {
+            if (isResumed(expected)) return expected;
+            if (leftScreen(expected)) {
+                InstrumentationRegistry.getInstrumentation().sendKeyDownUpSync(android.view.KeyEvent.KEYCODE_BACK);
+            }
+            SystemClock.sleep(100);
+        }
+        throw new AssertionError(screen + " did not return to the foreground");
+    }
+
+    private boolean leftScreen(Activity expected) {
+        AtomicReference<Boolean> left = new AtomicReference<>(false);
+        InstrumentationRegistry.getInstrumentation().runOnMainSync(() -> {
+            boolean sawOther = false;
+            boolean sawExpected = false;
+            for (Activity resumed : ActivityLifecycleMonitorRegistry.getInstance().getActivitiesInStage(Stage.RESUMED)) {
+                if (resumed == expected) sawExpected = true;
+                else sawOther = true;
+            }
+            left.set(sawOther && !sawExpected);
+        });
+        return Boolean.TRUE.equals(left.get());
+    }
+
+    private boolean isResumed(Activity expected) {
+        AtomicReference<Boolean> resumed = new AtomicReference<>(false);
+        InstrumentationRegistry.getInstrumentation().runOnMainSync(() -> {
+            for (Activity activity : ActivityLifecycleMonitorRegistry.getInstance().getActivitiesInStage(Stage.RESUMED)) {
+                if (activity == expected) resumed.set(true);
+            }
+        });
+        return Boolean.TRUE.equals(resumed.get());
     }
 
     private void clickLabel(ActivityScenario<ShellActivity> scenario, String label) {
@@ -143,16 +180,6 @@ public class ButtonCrawlTest {
             throw new AssertionError("Missing " + label);
         });
         UiCrawl.idle();
-    }
-
-    private String screenMarker(String screen) {
-        if ("Phones".equals(screen)) return "Phones and calibration";
-        if ("Guided".equals(screen)) return "Save and continue";
-        if ("noise".equals(screen) || "sweep".equals(screen) || "pressure".equals(screen) || "lift".equals(screen)
-                || "clap".equals(screen) || "gravity".equals(screen) || "gyro".equals(screen) || "figure8".equals(screen)) {
-            return "Restart";
-        }
-        return "Infraharmonic Detector";
     }
 
     private boolean skip(String key) {
