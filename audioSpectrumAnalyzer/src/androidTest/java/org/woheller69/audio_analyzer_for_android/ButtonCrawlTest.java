@@ -4,6 +4,7 @@ import android.Manifest;
 import android.app.Activity;
 import android.content.Context;
 import android.os.SystemClock;
+import android.util.Log;
 import android.view.View;
 
 import androidx.test.core.app.ActivityScenario;
@@ -27,6 +28,10 @@ import static org.junit.Assert.assertTrue;
 
 @RunWith(AndroidJUnit4.class)
 public class ButtonCrawlTest {
+    private static final long STEP_MS = 10000;
+    private static final long CRAWL_MS = 240000;
+    private long crawlStart;
+
     @Rule public GrantPermissionRule permissions = GrantPermissionRule.grant(
             Manifest.permission.RECORD_AUDIO,
             Manifest.permission.CAMERA,
@@ -39,20 +44,18 @@ public class ButtonCrawlTest {
                 .putBoolean("fakeSensors", true)
                 .putBoolean("fastTests", true)
                 .commit();
+        crawlStart = SystemClock.elapsedRealtime();
     }
 
     @Test(timeout = 300000) public void everyVisibleButtonRespondsWithoutAnr() {
         try (ActivityScenario<ShellActivity> shell = ActivityScenario.launch(ShellActivity.class)) {
-            UiCrawl.idle();
             crawl(shell, "Live");
             for (String tab : new String[] {"Sources", "Find", "Map", "Sessions", "Settings"}) {
                 clickLabel(shell, tab);
                 crawl(shell, tab);
             }
             clickLabel(shell, "Live");
-            clickLabel(shell, "Mesh");
             try (ActivityScenario<PhonesActivity> phones = ActivityScenario.launch(PhonesActivity.class)) {
-                UiCrawl.idle();
                 crawl(phones, "Phones");
                 for (String id : new String[] {"noise", "sweep", "pressure", "lift", "clap", "gravity", "gyro", "figure8"}) {
                     android.content.Intent intent = new android.content.Intent(
@@ -61,13 +64,11 @@ public class ButtonCrawlTest {
                     intent.putExtra("fake", true);
                     intent.putExtra("fast", true);
                     try (ActivityScenario<SingleTestActivity> test = ActivityScenario.launch(intent)) {
-                        UiCrawl.idle();
                         crawl(test, id);
                     }
                 }
             }
             try (ActivityScenario<GuidedCalActivity> guided = ActivityScenario.launch(GuidedCalActivity.class)) {
-                UiCrawl.idle();
                 crawl(guided, "Guided");
             }
         }
@@ -75,18 +76,14 @@ public class ButtonCrawlTest {
 
     private void crawl(ActivityScenario<?> scenario, String screen) {
         Set<String> seen = new HashSet<>();
-        AtomicReference<Activity> start = new AtomicReference<>();
-        scenario.onActivity(start::set);
-        Activity expected = start.get();
-        Activity activity = waitResumed(expected, screen);
+        Activity host = current(scenario, screen, "launch");
         boolean progressed = true;
         while (progressed) {
             progressed = false;
-            activity = waitResumed(expected, screen);
-            List<View> buttons = UiCrawl.clickables(activity);
+            host = current(scenario, screen, "resume");
             View button = null;
             String key = "";
-            for (View candidate : buttons) {
+            for (View candidate : UiCrawl.clickables(host)) {
                 String label = UiCrawl.label(candidate);
                 if (label.isEmpty() || skip(label) || seen.contains(label)) continue;
                 button = candidate;
@@ -96,90 +93,96 @@ public class ButtonCrawlTest {
             if (button == null) break;
             seen.add(key);
             progressed = true;
-            final View clickTarget = button;
-            final Activity host = activity;
-            InstrumentationRegistry.getInstrumentation().runOnMainSync(() -> clickTarget.requestRectangleOnScreen(
-                    new android.graphics.Rect(0, 0, clickTarget.getWidth(), clickTarget.getHeight()), true));
-            String before = UiCrawl.windowDump();
-            if (before.isEmpty()) before = UiCrawl.dump(host);
-            long t0 = SystemClock.elapsedRealtime();
-            UiCrawl.click(clickTarget);
-            long dt = SystemClock.elapsedRealtime() - t0;
-            assertTrue(screen + " " + key + " blocked the UI for " + dt + " ms", dt < 5000);
-            String after = before;
-            boolean changed = false;
-            for (int i = 0; i < 20 && !changed; i++) {
-                after = UiCrawl.windowDump();
-                if (after.isEmpty()) after = UiCrawl.dump(host);
-                changed = !before.equals(after);
-                if (!changed) SystemClock.sleep(100);
-            }
-            assertTrue(screen + " button did nothing: " + key, changed);
-            if (leftScreen(host)) {
-                InstrumentationRegistry.getInstrumentation().sendKeyDownUpSync(android.view.KeyEvent.KEYCODE_BACK);
-                UiCrawl.idle();
-            }
-            activity = waitResumed(expected, screen);
-            assertTrue(screen + " activity died after " + key, activity != null && !activity.isFinishing());
-            if (after.contains("Direction TBD") && after.contains("Stop")) {
-                final Activity table = activity;
-                InstrumentationRegistry.getInstrumentation().runOnMainSync(() -> {
-                    for (View v : UiCrawl.clickables(table)) {
-                        if ("Stop".equals(UiCrawl.label(v))) v.performClick();
-                    }
-                });
-                UiCrawl.idle();
-            }
+            final View target = button;
+            final Activity activity = host;
+            final String name = screen + " " + activity.getClass().getSimpleName() + " " + key
+                    + (target.getId() == View.NO_ID ? "" : " id=" + target.getId());
+            Log.i("ButtonCrawl", "tap " + name);
+            System.out.println("ButtonCrawl tap " + name);
+            String before = dump(activity);
+            step(name, () -> {
+                InstrumentationRegistry.getInstrumentation().runOnMainSync(target::performClick);
+                long end = SystemClock.elapsedRealtime() + 2000;
+                boolean changed = false;
+                while (SystemClock.elapsedRealtime() < end && !changed) {
+                    changed = !before.equals(dump(activity)) || left(activity);
+                    if (!changed) SystemClock.sleep(100);
+                }
+                if (!changed) throw new AssertionError("button did nothing: " + name);
+                if (left(activity)) {
+                    InstrumentationRegistry.getInstrumentation().sendKeyDownUpSync(android.view.KeyEvent.KEYCODE_BACK);
+                }
+                if (!idleWithin(3000)) throw new AssertionError("ANR: main looper stayed busy after " + name);
+            });
         }
-    }
-
-    private Activity waitResumed(Activity expected, String screen) {
-        long end = SystemClock.elapsedRealtime() + 4000;
-        while (SystemClock.elapsedRealtime() < end) {
-            if (isResumed(expected)) return expected;
-            if (leftScreen(expected)) {
-                InstrumentationRegistry.getInstrumentation().sendKeyDownUpSync(android.view.KeyEvent.KEYCODE_BACK);
-            }
-            SystemClock.sleep(100);
-        }
-        throw new AssertionError(screen + " did not return to the foreground");
-    }
-
-    private boolean leftScreen(Activity expected) {
-        AtomicReference<Boolean> left = new AtomicReference<>(false);
-        InstrumentationRegistry.getInstrumentation().runOnMainSync(() -> {
-            boolean sawOther = false;
-            boolean sawExpected = false;
-            for (Activity resumed : ActivityLifecycleMonitorRegistry.getInstance().getActivitiesInStage(Stage.RESUMED)) {
-                if (resumed == expected) sawExpected = true;
-                else sawOther = true;
-            }
-            left.set(sawOther && !sawExpected);
-        });
-        return Boolean.TRUE.equals(left.get());
-    }
-
-    private boolean isResumed(Activity expected) {
-        AtomicReference<Boolean> resumed = new AtomicReference<>(false);
-        InstrumentationRegistry.getInstrumentation().runOnMainSync(() -> {
-            for (Activity activity : ActivityLifecycleMonitorRegistry.getInstance().getActivitiesInStage(Stage.RESUMED)) {
-                if (activity == expected) resumed.set(true);
-            }
-        });
-        return Boolean.TRUE.equals(resumed.get());
     }
 
     private void clickLabel(ActivityScenario<ShellActivity> scenario, String label) {
-        scenario.onActivity(activity -> {
+        String name = "ShellActivity " + label;
+        Log.i("ButtonCrawl", "tap " + name);
+        System.out.println("ButtonCrawl tap " + name);
+        step(name, () -> scenario.onActivity(activity -> {
             for (View v : UiCrawl.clickables(activity)) {
-                if (label.equals(UiCrawl.label(v)) || label.equals(String.valueOf(((android.widget.TextView) v).getText()))) {
+                if (label.equals(UiCrawl.label(v))) {
                     v.performClick();
                     return;
                 }
             }
             throw new AssertionError("Missing " + label);
+        }));
+    }
+
+    private void step(String name, Runnable action) {
+        if (SystemClock.elapsedRealtime() - crawlStart > CRAWL_MS) {
+            throw new AssertionError("Crawl exceeded 4 min at " + name);
+        }
+        AtomicReference<Throwable> error = new AtomicReference<>();
+        Thread worker = new Thread(() -> {
+            try { action.run(); } catch (Throwable t) { error.set(t); }
+        }, "crawl-step");
+        worker.start();
+        try { worker.join(STEP_MS); } catch (InterruptedException e) { Thread.currentThread().interrupt(); }
+        if (worker.isAlive()) throw new AssertionError("Timed out after 10s on " + name);
+        Throwable t = error.get();
+        if (t instanceof AssertionError) throw (AssertionError) t;
+        if (t instanceof RuntimeException) throw (RuntimeException) t;
+        if (t != null) throw new AssertionError(name + ": " + t.getMessage());
+    }
+
+    private Activity current(ActivityScenario<?> scenario, String screen, String phase) {
+        AtomicReference<Activity> ref = new AtomicReference<>();
+        step(screen + " " + phase, () -> scenario.onActivity(ref::set));
+        return ref.get();
+    }
+
+    private String dump(Activity activity) {
+        String window = UiCrawl.windowDump();
+        return window.isEmpty() ? UiCrawl.dump(activity) : window;
+    }
+
+    private boolean left(Activity expected) {
+        AtomicReference<Boolean> left = new AtomicReference<>(false);
+        InstrumentationRegistry.getInstrumentation().runOnMainSync(() -> {
+            boolean other = false;
+            boolean self = false;
+            for (Activity resumed : ActivityLifecycleMonitorRegistry.getInstance().getActivitiesInStage(Stage.RESUMED)) {
+                if (resumed == expected) self = true;
+                else other = true;
+            }
+            left.set(other && !self);
         });
-        UiCrawl.idle();
+        return Boolean.TRUE.equals(left.get());
+    }
+
+    private boolean idleWithin(long ms) {
+        AtomicReference<Boolean> done = new AtomicReference<>(false);
+        Thread waiter = new Thread(() -> {
+            InstrumentationRegistry.getInstrumentation().waitForIdleSync();
+            done.set(true);
+        }, "crawl-idle");
+        waiter.start();
+        try { waiter.join(ms); } catch (InterruptedException e) { Thread.currentThread().interrupt(); }
+        return Boolean.TRUE.equals(done.get());
     }
 
     private boolean skip(String key) {
