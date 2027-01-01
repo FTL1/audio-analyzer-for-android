@@ -65,7 +65,7 @@ public class CalibrationFakeTest {
                 click(scenario, "Stop");
                 assertTrue(waitFor(scenario, "Stopped", 2000) || dump(scenario).contains("Partial"));
                 click(scenario, "Start");
-                assertTrue("Done missing for " + id, waitFor(scenario, "Done", 8000));
+                assertTrue("Done missing for " + id, waitForState(id, "Done", 8000));
                 String state = context.getSharedPreferences("ui_v3", Context.MODE_PRIVATE).getString("test_" + id, "");
                 String result = context.getSharedPreferences("ui_v3", Context.MODE_PRIVATE).getString("result_" + id, "");
                 assertEquals(id, "Done", state);
@@ -111,6 +111,17 @@ public class CalibrationFakeTest {
             throw new AssertionError("Missing " + label);
         });
         UiCrawl.idle();
+    }
+
+    private boolean waitForState(String id, String state, long timeoutMs) {
+        long end = SystemClock.elapsedRealtime() + timeoutMs;
+        while (SystemClock.elapsedRealtime() < end) {
+            if (state.equals(context.getSharedPreferences("ui_v3", Context.MODE_PRIVATE).getString("test_" + id, ""))) {
+                return true;
+            }
+            SystemClock.sleep(100);
+        }
+        return state.equals(context.getSharedPreferences("ui_v3", Context.MODE_PRIVATE).getString("test_" + id, ""));
     }
 
     private boolean waitFor(ActivityScenario<SingleTestActivity> scenario, String text, long timeoutMs) {

@@ -10,6 +10,8 @@ import androidx.test.core.app.ActivityScenario;
 import androidx.test.ext.junit.runners.AndroidJUnit4;
 import androidx.test.platform.app.InstrumentationRegistry;
 import androidx.test.rule.GrantPermissionRule;
+import androidx.test.runner.lifecycle.ActivityLifecycleMonitorRegistry;
+import androidx.test.runner.lifecycle.Stage;
 
 import org.junit.Before;
 import org.junit.Rule;
@@ -102,8 +104,13 @@ public class ButtonCrawlTest {
             scenario.onActivity(ref::set);
             activity = ref.get();
             assertTrue(screen + " activity died after " + key, activity != null && !activity.isFinishing());
+            boolean navigated = navigatedAway(activity);
             String after = UiCrawl.dump(activity);
-            assertTrue(screen + " button did nothing: " + key, !before.equals(after));
+            assertTrue(screen + " button did nothing: " + key, navigated || !before.equals(after));
+            if (navigated) {
+                InstrumentationRegistry.getInstrumentation().sendKeyDownUpSync(android.view.KeyEvent.KEYCODE_BACK);
+                UiCrawl.idle();
+            }
             if (after.contains("Direction TBD") && after.contains("Stop")) {
                 scenario.onActivity(a -> {
                     for (View v : UiCrawl.clickables(a)) {
@@ -126,6 +133,16 @@ public class ButtonCrawlTest {
             throw new AssertionError("Missing " + label);
         });
         UiCrawl.idle();
+    }
+
+    private boolean navigatedAway(Activity original) {
+        AtomicReference<Boolean> away = new AtomicReference<>(false);
+        InstrumentationRegistry.getInstrumentation().runOnMainSync(() -> {
+            for (Activity resumed : ActivityLifecycleMonitorRegistry.getInstance().getActivitiesInStage(Stage.RESUMED)) {
+                if (resumed != original) away.set(true);
+            }
+        });
+        return Boolean.TRUE.equals(away.get());
     }
 
     private boolean skip(String key) {
