@@ -15,7 +15,8 @@ final class UiCrawl {
     private UiCrawl() {}
 
     static void idle() {
-        InstrumentationRegistry.getInstrumentation().waitForIdleSync();
+        // Live capture keeps posting frames, so waitForIdleSync never returns.
+        try { Thread.sleep(250); } catch (InterruptedException ignored) {}
     }
 
     static List<View> clickables(Activity activity) {

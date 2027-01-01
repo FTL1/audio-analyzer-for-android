@@ -87,6 +87,7 @@ public class ShellActivity extends AppCompatActivity implements LiveEngine.Liste
         pinnedName = prefs.getString("pin", "");
         tts = new TextToSpeech(this, status -> {});
         build();
+        if (TestHooks.fake(this, getIntent())) return;
         if (ContextCompat.checkSelfPermission(this, Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
             ActivityCompat.requestPermissions(this, new String[]{Manifest.permission.RECORD_AUDIO}, REQ);
         }
@@ -711,6 +712,7 @@ public class ShellActivity extends AppCompatActivity implements LiveEngine.Liste
 
     @Override protected void onResume() {
         super.onResume();
+        if (TestHooks.fake(this, getIntent())) return;
         if (ContextCompat.checkSelfPermission(this, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) {
             if (engine == null || !engine.isRunning()) startEngine();
         }

@@ -42,7 +42,7 @@ public class CalibrationFakeTest {
                 .commit();
     }
 
-    @Test public void eachTestPausesRestartsStopsAndSavesDone() {
+    @Test(timeout = 180000) public void eachTestPausesRestartsStopsAndSavesDone() {
         for (String id : IDS) {
             Intent intent = new Intent(ApplicationProvider.getApplicationContext(), SingleTestActivity.class);
             intent.putExtra("test", id);
@@ -77,7 +77,7 @@ public class CalibrationFakeTest {
         }
     }
 
-    @Test public void liftDoesNotBlockMainThread() {
+    @Test(timeout = 30000) public void liftDoesNotBlockMainThread() {
         Intent intent = new Intent(ApplicationProvider.getApplicationContext(), SingleTestActivity.class);
         intent.putExtra("test", "lift");
         intent.putExtra("fake", true);

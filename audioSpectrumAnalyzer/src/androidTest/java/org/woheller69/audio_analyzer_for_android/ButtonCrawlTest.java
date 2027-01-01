@@ -39,7 +39,7 @@ public class ButtonCrawlTest {
                 .commit();
     }
 
-    @Test public void everyVisibleButtonRespondsWithoutAnr() {
+    @Test(timeout = 180000) public void everyVisibleButtonRespondsWithoutAnr() {
         try (ActivityScenario<ShellActivity> shell = ActivityScenario.launch(ShellActivity.class)) {
             UiCrawl.idle();
             crawl(shell, "Live");
