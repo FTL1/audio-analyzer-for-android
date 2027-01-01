@@ -12,7 +12,6 @@ import android.media.MediaRecorder;
 import android.os.Build;
 import android.os.Handler;
 import android.os.HandlerThread;
-import android.os.Looper;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -40,8 +39,10 @@ public final class LiveEngine implements SensorEventListener {
     }
 
     private final Context context;
-    private final Handler main = new Handler(Looper.getMainLooper());
     private final Listener listener;
+    private final UiPulse ui = new UiPulse(this::deliver);
+    private volatile Frame latest;
+    private volatile boolean fake;
     private volatile boolean running;
     private Thread thread;
     private SensorManager sensors;
@@ -56,6 +57,10 @@ public final class LiveEngine implements SensorEventListener {
 
     public void setWeighting(String weighting) {
         this.weighting = weighting == null ? "Auto" : weighting;
+    }
+
+    public void setFake(boolean fake) {
+        this.fake = fake;
     }
 
     public LiveEngine(Context context, Listener listener) {
@@ -83,6 +88,7 @@ public final class LiveEngine implements SensorEventListener {
 
     public void stop() {
         running = false;
+        ui.cancel();
         if (sensors != null) sensors.unregisterListener(this);
         if (sensorThread != null) sensorThread.quitSafely();
         sensorThread = null;
@@ -93,9 +99,23 @@ public final class LiveEngine implements SensorEventListener {
         return running;
     }
 
+    private void publish(Frame frame) {
+        latest = frame;
+        ui.request();
+    }
+
+    private void deliver() {
+        Frame frame = latest;
+        if (running && frame != null) listener.onFrame(frame);
+    }
+
     private void loop() {
         int rate = 48000;
         int n = 4096;
+        if (fake) {
+            fakeLoop(rate, n);
+            return;
+        }
         int min = AudioRecord.getMinBufferSize(rate, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT);
         AudioRecord rec = null;
         try {
@@ -115,18 +135,30 @@ public final class LiveEngine implements SensorEventListener {
                     got += r;
                 }
                 if (got < n) continue;
-                Frame frame = analyze(buf, rate);
-                main.post(() -> { if (running) listener.onFrame(frame); });
+                publish(analyze(buf, rate));
             }
         } catch (Exception e) {
             Frame frame = new Frame();
             frame.quality = "Microphone unavailable: " + e.getMessage();
-            main.post(() -> listener.onFrame(frame));
+            publish(frame);
         } finally {
             if (rec != null) {
                 try { rec.stop(); } catch (Exception ignored) {}
                 rec.release();
             }
+        }
+    }
+
+    private void fakeLoop(int rate, int n) {
+        short[] buf = new short[n];
+        int phase = 0;
+        while (running) {
+            for (int i = 0; i < n; i++) {
+                buf[i] = (short) (800 * Math.sin(2 * Math.PI * 7 * (phase + i) / rate));
+            }
+            phase += n;
+            publish(analyze(buf, rate));
+            try { Thread.sleep(20); } catch (InterruptedException e) { return; }
         }
     }
 

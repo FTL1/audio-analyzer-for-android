@@ -7,8 +7,6 @@ import android.hardware.Sensor;
 import android.hardware.SensorEvent;
 import android.hardware.SensorEventListener;
 import android.os.Bundle;
-import android.os.Handler;
-import android.os.Looper;
 import android.view.View;
 import android.widget.LinearLayout;
 import android.widget.ScrollView;
@@ -33,7 +31,9 @@ public class PhonesActivity extends AppCompatActivity implements SensorEventList
     private final TextView[] rowStatus = new TextView[IDS.length];
     private final List<Float> pressure = new ArrayList<>();
     private final SensorHub hub = new SensorHub();
-    private final Handler ui = new Handler(Looper.getMainLooper());
+    private final UiPulse uiPulse = new UiPulse(this::renderLift);
+    private volatile float pendingDelta;
+    private volatile double pendingExpect;
     private boolean liftArmed;
     private Double liftZero;
     private double liftSmooth = Double.NaN;
@@ -121,6 +121,7 @@ public class PhonesActivity extends AppCompatActivity implements SensorEventList
 
     @Override protected void onPause() {
         hub.stop();
+        uiPulse.cancel();
         liftArmed = false;
         super.onPause();
     }
@@ -139,16 +140,18 @@ public class PhonesActivity extends AppCompatActivity implements SensorEventList
         if (Double.isNaN(liftSmooth)) liftSmooth = pa;
         else liftSmooth += 0.2 * (pa - liftSmooth);
         if (liftZero == null) liftZero = liftSmooth;
-        final float delta = (float) (liftSmooth - liftZero);
-        final double expect = BaroMotion.paPerMetre(liftSmooth, 15);
-        ui.post(() -> {
-            if (!liftArmed) return;
-            pressure.add(delta);
-            if (pressure.size() > 120) pressure.remove(0);
-            status.setText(String.format(Locale.US, "Change from zero %.1f Pa    expected 1 m step about %.1f Pa",
-                    delta, expect));
-            chart.set(pressure);
-        });
+        pendingDelta = (float) (liftSmooth - liftZero);
+        pendingExpect = BaroMotion.paPerMetre(liftSmooth, 15);
+        uiPulse.request();
+    }
+
+    private void renderLift() {
+        if (!liftArmed) return;
+        pressure.add(pendingDelta);
+        if (pressure.size() > 120) pressure.remove(0);
+        status.setText(String.format(Locale.US, "Change from zero %.1f Pa    expected 1 m step about %.1f Pa",
+                pendingDelta, pendingExpect));
+        chart.set(pressure);
     }
 
     @Override public void onAccuracyChanged(Sensor sensor, int accuracy) {}

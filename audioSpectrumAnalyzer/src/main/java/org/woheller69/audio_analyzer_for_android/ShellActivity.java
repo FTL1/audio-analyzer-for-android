@@ -68,6 +68,7 @@ public class ShellActivity extends AppCompatActivity implements LiveEngine.Liste
     private final List<String> markers = new ArrayList<>();
     private SensorManager sensors;
     private HandlerThread sensorThread;
+    private final UiPulse headingPulse = new UiPulse(this::finishTurnCheck);
     private float heading = Float.NaN;
     private double scanBestDb = Double.NaN;
     private double scanBestHeading = Double.NaN;
@@ -87,7 +88,10 @@ public class ShellActivity extends AppCompatActivity implements LiveEngine.Liste
         pinnedName = prefs.getString("pin", "");
         tts = new TextToSpeech(this, status -> {});
         build();
-        if (TestHooks.fake(this, getIntent())) return;
+        if (TestHooks.fake(this, getIntent())) {
+            startEngine();
+            return;
+        }
         if (ContextCompat.checkSelfPermission(this, Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
             ActivityCompat.requestPermissions(this, new String[]{Manifest.permission.RECORD_AUDIO}, REQ);
         }
@@ -679,9 +683,14 @@ public class ShellActivity extends AppCompatActivity implements LiveEngine.Liste
         }
     }
 
+    boolean engineRunning() {
+        return engine != null && engine.isRunning();
+    }
+
     private void startEngine() {
         engine = new LiveEngine(this, this);
         engine.setWeighting(prefs.getString("weighting", "Auto"));
+        engine.setFake(TestHooks.fake(this, getIntent()));
         engine.start();
         sensors = (SensorManager) getSystemService(SENSOR_SERVICE);
         sensorThread = new HandlerThread("shell-sensors");
@@ -700,7 +709,7 @@ public class ShellActivity extends AppCompatActivity implements LiveEngine.Liste
         SensorManager.getRotationMatrixFromVector(rot, event.values);
         SensorManager.getOrientation(rot, orient);
         heading = (float) FinderMath.wrap(Math.toDegrees(orient[0]));
-        runOnUiThread(this::finishTurnCheck);
+        headingPulse.request();
     }
 
     @Override public void onAccuracyChanged(Sensor sensor, int accuracy) {}
@@ -712,7 +721,10 @@ public class ShellActivity extends AppCompatActivity implements LiveEngine.Liste
 
     @Override protected void onResume() {
         super.onResume();
-        if (TestHooks.fake(this, getIntent())) return;
+        if (TestHooks.fake(this, getIntent())) {
+            if (engine == null || !engine.isRunning()) startEngine();
+            return;
+        }
         if (ContextCompat.checkSelfPermission(this, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) {
             if (engine == null || !engine.isRunning()) startEngine();
         }
@@ -854,6 +866,7 @@ public class ShellActivity extends AppCompatActivity implements LiveEngine.Liste
 
     @Override protected void onPause() {
         if (engine != null) engine.stop();
+        headingPulse.cancel();
         if (sensors != null) sensors.unregisterListener(this);
         if (sensorThread != null) sensorThread.quitSafely();
         sensorThread = null;

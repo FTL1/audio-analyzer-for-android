@@ -15,8 +15,14 @@ final class UiCrawl {
     private UiCrawl() {}
 
     static void idle() {
-        // Live capture keeps posting frames, so waitForIdleSync never returns.
-        try { Thread.sleep(250); } catch (InterruptedException ignored) {}
+        final java.util.concurrent.atomic.AtomicBoolean done = new java.util.concurrent.atomic.AtomicBoolean();
+        Thread waiter = new Thread(() -> {
+            InstrumentationRegistry.getInstrumentation().waitForIdleSync();
+            done.set(true);
+        }, "wait-idle");
+        waiter.start();
+        try { waiter.join(3000); } catch (InterruptedException ignored) {}
+        if (!done.get()) throw new AssertionError("Main looper did not go idle");
     }
 
     static List<View> clickables(Activity activity) {
